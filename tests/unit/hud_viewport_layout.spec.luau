@@ -116,4 +116,176 @@ test.suite("HudViewportLayout", function()
 			end
 		end
 	)
+
+	test.case(
+		"Lobby HUD corner/edge layout has zero overlap and safe touch zones across mobile and desktop",
+		function()
+			local lobby = HudViewportLayout.LOBBY
+			local scenarios = {
+				{
+					name = "phone_667x375_live",
+					w = 667,
+					h = 375,
+					topbarInsetY = 58,
+					sideInsetX = 0,
+					inlineTopLeft = false,
+					topLeftOffsetX = lobby.MARGIN,
+				},
+				{
+					name = "phone_844x390_live_notched",
+					w = 844,
+					h = 390,
+					topbarInsetY = 58,
+					sideInsetX = 44,
+					inlineTopLeft = false,
+					topLeftOffsetX = lobby.MARGIN,
+				},
+				{
+					name = "desktop_1280x720_live",
+					w = 1280,
+					h = 720,
+					topbarInsetY = 58,
+					sideInsetX = 0,
+					inlineTopLeft = false,
+					topLeftOffsetX = lobby.MARGIN,
+				},
+				{
+					name = "desktop_1920x1080_live",
+					w = 1920,
+					h = 1080,
+					topbarInsetY = 58,
+					sideInsetX = 0,
+					inlineTopLeft = false,
+					topLeftOffsetX = lobby.MARGIN,
+				},
+				{
+					name = "phone_667x375_story_flush",
+					w = 667,
+					h = 375,
+					topbarInsetY = 0,
+					sideInsetX = 0,
+					inlineTopLeft = true,
+					topLeftOffsetX = lobby.MARGIN,
+				},
+				{
+					name = "phone_667x375_story_chat",
+					w = 667,
+					h = 375,
+					topbarInsetY = 0,
+					sideInsetX = 0,
+					inlineTopLeft = true,
+					topLeftOffsetX = lobby.SIMULATED_CHAT_OFFSET_X,
+				},
+				{
+					name = "phone_844x390_story_chat",
+					w = 844,
+					h = 390,
+					topbarInsetY = 0,
+					sideInsetX = 0,
+					inlineTopLeft = true,
+					topLeftOffsetX = lobby.SIMULATED_CHAT_OFFSET_X,
+				},
+				{
+					name = "desktop_1280x720_story_chat",
+					w = 1280,
+					h = 720,
+					topbarInsetY = 0,
+					sideInsetX = 0,
+					inlineTopLeft = true,
+					topLeftOffsetX = lobby.SIMULATED_CHAT_OFFSET_X,
+				},
+				{
+					name = "desktop_1920x1080_story_chat",
+					w = 1920,
+					h = 1080,
+					topbarInsetY = 0,
+					sideInsetX = 0,
+					inlineTopLeft = true,
+					topLeftOffsetX = lobby.SIMULATED_CHAT_OFFSET_X,
+				},
+			}
+
+			local function assertInBounds(
+				label: string,
+				r: HudViewportLayout.Rect2D,
+				lw: number,
+				lh: number
+			): ()
+				check.is_true(r.x >= -EPS, label .. " left bound")
+				check.is_true(r.y >= -EPS, label .. " top bound")
+				check.is_true(r.x + r.w <= lw + EPS, label .. " right bound")
+				check.is_true(r.y + r.h <= lh + EPS, label .. " bottom bound")
+			end
+
+			local MIN_TARGET_PX = 48
+			local BASE_VIEWPORT_HEIGHT = 1080
+
+			for _, sc in ipairs(scenarios) do
+				local scale = math.clamp(sc.h / BASE_VIEWPORT_HEIGHT, 0.75, 1.35)
+				local rects = HudViewportLayout.computeLobbyHudRects(
+					sc.w,
+					sc.h,
+					scale,
+					sc.topbarInsetY,
+					sc.sideInsetX,
+					sc.inlineTopLeft,
+					sc.topLeftOffsetX
+				)
+
+				local named: { { name: string, rect: HudViewportLayout.Rect2D } } = {
+					{ name = "topRight", rect = rects.topRight },
+					{ name = "midLeft", rect = rects.midLeft },
+					{ name = "midRight", rect = rects.midRight },
+					{ name = "bottomPlay", rect = rects.bottomPlay },
+					{ name = "overlayStack", rect = rects.overlayStack },
+				}
+				if rects.topLeft ~= nil then
+					table.insert(named, 1, { name = "topLeft", rect = rects.topLeft })
+				end
+
+				for _, item in ipairs(named) do
+					assertInBounds(
+						sc.name .. ":" .. item.name,
+						item.rect,
+						rects.logicalW,
+						rects.logicalH
+					)
+				end
+
+				for i = 1, #named do
+					for j = i + 1, #named do
+						check.is_false(
+							HudViewportLayout.rectsOverlap(named[i].rect, named[j].rect),
+							sc.name .. " overlap: " .. named[i].name .. " vs " .. named[j].name
+						)
+					end
+				end
+
+				check.is_true(lobby.SCALED_MIN_TOUCH_PX * scale >= MIN_TARGET_PX - EPS)
+				check.is_true(lobby.TOPBAR_BUTTON_PX >= MIN_TARGET_PX - EPS)
+				check.is_true(
+					rects.walletGapWidth >= lobby.WALLET_RESERVED_MIN_WIDTH,
+					sc.name .. " wallet gap too narrow: " .. tostring(rects.walletGapWidth)
+				)
+
+				if sc.w == 667 and sc.h == 375 then
+					local leftLanePx = rects.bottomPlay.x * scale
+					local rightLanePx = (rects.logicalW - (rects.bottomPlay.x + rects.bottomPlay.w))
+						* scale
+					check.is_true(leftLanePx >= 180, sc.name .. " left thumbstick lane")
+					check.is_true(rightLanePx >= 180, sc.name .. " right jump lane")
+				end
+
+				if sc.h <= 400 then
+					local leftBottomClearPx = (rects.logicalH - (rects.midLeft.y + rects.midLeft.h))
+						* scale
+					local rightBottomClearPx = (
+						rects.logicalH - (rects.midRight.y + rects.midRight.h)
+					) * scale
+					check.is_true(leftBottomClearPx >= 95, sc.name .. " midLeft bottom clearance")
+					check.is_true(rightBottomClearPx >= 95, sc.name .. " midRight bottom clearance")
+				end
+			end
+		end
+	)
 end)

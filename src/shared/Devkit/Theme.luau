@@ -55,6 +55,7 @@ Theme.Touch = {
 
 Theme.Layout = {
 	SafeInsets = Enum.ScreenInsets.CoreUISafeInsets,
+	TopbarSafeInsets = Enum.ScreenInsets.TopbarSafeInsets,
 	BaseViewportHeight = 1080,
 }
 
