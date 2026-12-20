@@ -31,12 +31,15 @@ export type HudShortcutSpec = {
 }
 
 export type PadReadyStatus = "Idle" | "Ready" | "Queued"
+export type LobbyTeleportKind = "Pad" | "Mode" | "Station"
 
 export type LobbyInteractionView = {
 	activeStationId: string?,
 	activePadId: string?,
 	padStatus: PadReadyStatus,
 	lastStubMessage: string?,
+	dismissedPadId: string?,
+	dismissedStationId: string?,
 }
 
 local function makeLaunchPad(
@@ -307,6 +310,122 @@ function LobbyInteractionCatalog.getStationPrompt(stationId: string): StationPro
 	return stationPromptsMap[stationId]
 end
 
+local MODE_ALIASES: { [string]: string } = table.freeze({
+	mothership_breach = "mothership_breach",
+	breach = "mothership_breach",
+	coop_2p = "coop_2p",
+	["2p"] = "coop_2p",
+	coop_4p = "coop_4p",
+	["4p"] = "coop_4p",
+	pvp_arena = "pvp_arena",
+	pvp = "pvp_arena",
+})
+
+local function normalizeModeId(modeId: string): string?
+	return MODE_ALIASES[string.lower(modeId)]
+end
+
+function LobbyInteractionCatalog.resolveModePadId(
+	modeId: string,
+	padOccupancy: { [string]: number }?
+): string?
+	local canonical = normalizeModeId(modeId)
+	if canonical == nil then
+		return nil
+	end
+
+	local bestWaitingPod: string? = nil
+	local bestWaitingCount = -1
+	local firstEmptyPod: string? = nil
+	local leastCrowdedPod: string? = nil
+	local leastCrowdedCount = math.huge
+
+	for _, pad in ipairs(launchPadsList) do
+		if pad.moduleId == canonical then
+			local count = if padOccupancy ~= nil then (padOccupancy[pad.padId] or 0) else 0
+			if count < pad.capacity then
+				if count > 0 then
+					if count > bestWaitingCount then
+						bestWaitingCount = count
+						bestWaitingPod = pad.padId
+					end
+				elseif firstEmptyPod == nil then
+					firstEmptyPod = pad.padId
+				end
+			end
+			if count < leastCrowdedCount then
+				leastCrowdedCount = count
+				leastCrowdedPod = pad.padId
+			end
+		end
+	end
+
+	return bestWaitingPod or firstEmptyPod or leastCrowdedPod
+end
+
+function LobbyInteractionCatalog.isValidTeleportTarget(
+	kind: LobbyTeleportKind,
+	targetId: string
+): boolean
+	if kind == "Pad" then
+		return launchPadById[targetId] ~= nil
+	elseif kind == "Mode" then
+		return LobbyInteractionCatalog.resolveModePadId(targetId) ~= nil
+	elseif kind == "Station" then
+		return stationPromptsMap[targetId] ~= nil
+	end
+	return false
+end
+
+function LobbyInteractionCatalog.clearDismissalForTeleport(
+	view: LobbyInteractionView,
+	kind: LobbyTeleportKind,
+	targetId: string
+): LobbyInteractionView
+	if kind == "Station" then
+		if view.dismissedStationId ~= targetId then
+			return view
+		end
+		return table.freeze({
+			activeStationId = view.activeStationId,
+			activePadId = view.activePadId,
+			padStatus = view.padStatus,
+			lastStubMessage = view.lastStubMessage,
+			dismissedPadId = view.dismissedPadId,
+			dismissedStationId = nil,
+		})
+	elseif kind == "Pad" then
+		if view.dismissedPadId ~= targetId then
+			return view
+		end
+		return table.freeze({
+			activeStationId = view.activeStationId,
+			activePadId = view.activePadId,
+			padStatus = view.padStatus,
+			lastStubMessage = view.lastStubMessage,
+			dismissedPadId = nil,
+			dismissedStationId = view.dismissedStationId,
+		})
+	elseif kind == "Mode" then
+		local canonical = normalizeModeId(targetId)
+		local dismissedPad = if view.dismissedPadId ~= nil
+			then launchPadById[view.dismissedPadId]
+			else nil
+		if canonical == nil or dismissedPad == nil or dismissedPad.moduleId ~= canonical then
+			return view
+		end
+		return table.freeze({
+			activeStationId = view.activeStationId,
+			activePadId = view.activePadId,
+			padStatus = view.padStatus,
+			lastStubMessage = view.lastStubMessage,
+			dismissedPadId = nil,
+			dismissedStationId = view.dismissedStationId,
+		})
+	end
+	return view
+end
+
 function LobbyInteractionCatalog.getShortcutByStationId(stationId: string): HudShortcutSpec?
 	return shortcutByStationId[stationId]
 end
@@ -317,6 +436,8 @@ function LobbyInteractionCatalog.createInitialView(): LobbyInteractionView
 		activePadId = nil,
 		padStatus = "Idle" :: PadReadyStatus,
 		lastStubMessage = nil,
+		dismissedPadId = nil,
+		dismissedStationId = nil,
 	})
 end
 
@@ -327,7 +448,7 @@ function LobbyInteractionCatalog.openStation(
 	if stationPromptsMap[stationId] == nil then
 		return view
 	end
-	if view.activeStationId == stationId then
+	if view.activeStationId == stationId and view.dismissedStationId ~= stationId then
 		return view
 	end
 	return table.freeze({
@@ -335,6 +456,10 @@ function LobbyInteractionCatalog.openStation(
 		activePadId = view.activePadId,
 		padStatus = view.padStatus,
 		lastStubMessage = nil,
+		dismissedPadId = view.dismissedPadId,
+		dismissedStationId = if view.dismissedStationId == stationId
+			then nil
+			else view.dismissedStationId,
 	})
 end
 
@@ -357,6 +482,54 @@ function LobbyInteractionCatalog.closeStation(view: LobbyInteractionView): Lobby
 		activePadId = view.activePadId,
 		padStatus = view.padStatus,
 		lastStubMessage = nil,
+		dismissedPadId = view.dismissedPadId,
+		dismissedStationId = view.dismissedStationId,
+	})
+end
+
+function LobbyInteractionCatalog.dismissStation(view: LobbyInteractionView): LobbyInteractionView
+	if view.activeStationId == nil then
+		return view
+	end
+	return table.freeze({
+		activeStationId = nil,
+		activePadId = view.activePadId,
+		padStatus = view.padStatus,
+		lastStubMessage = nil,
+		dismissedPadId = view.dismissedPadId,
+		dismissedStationId = view.activeStationId,
+	})
+end
+
+function LobbyInteractionCatalog.enterStation(
+	view: LobbyInteractionView,
+	stationId: string
+): LobbyInteractionView
+	if stationPromptsMap[stationId] == nil then
+		return view
+	end
+	if view.dismissedStationId == stationId then
+		return view
+	end
+	return LobbyInteractionCatalog.openStation(view, stationId)
+end
+
+function LobbyInteractionCatalog.leaveStation(
+	view: LobbyInteractionView,
+	stationId: string
+): LobbyInteractionView
+	if view.activeStationId ~= stationId and view.dismissedStationId ~= stationId then
+		return view
+	end
+	return table.freeze({
+		activeStationId = if view.activeStationId == stationId then nil else view.activeStationId,
+		activePadId = view.activePadId,
+		padStatus = view.padStatus,
+		lastStubMessage = if view.activeStationId == stationId then nil else view.lastStubMessage,
+		dismissedPadId = view.dismissedPadId,
+		dismissedStationId = if view.dismissedStationId == stationId
+			then nil
+			else view.dismissedStationId,
 	})
 end
 
@@ -368,19 +541,24 @@ function LobbyInteractionCatalog.enterLaunchPad(
 	if pad == nil then
 		return view
 	end
+	if view.dismissedPadId == pad.padId then
+		return view
+	end
+	if view.activePadId == pad.padId then
+		return view
+	end
 	return table.freeze({
 		activeStationId = view.activeStationId,
 		activePadId = pad.padId,
 		padStatus = "Ready" :: PadReadyStatus,
 		lastStubMessage = string.format("%s READY (1/%d)", pad.label, pad.capacity),
+		dismissedPadId = view.dismissedPadId,
+		dismissedStationId = view.dismissedStationId,
 	})
 end
 
-function LobbyInteractionCatalog.leaveLaunchPad(
-	view: LobbyInteractionView,
-	padId: string
-): LobbyInteractionView
-	if view.activePadId ~= padId then
+function LobbyInteractionCatalog.dismissLaunchPad(view: LobbyInteractionView): LobbyInteractionView
+	if view.activePadId == nil then
 		return view
 	end
 	return table.freeze({
@@ -388,6 +566,28 @@ function LobbyInteractionCatalog.leaveLaunchPad(
 		activePadId = nil,
 		padStatus = "Idle" :: PadReadyStatus,
 		lastStubMessage = if view.activeStationId == nil then nil else view.lastStubMessage,
+		dismissedPadId = view.activePadId,
+		dismissedStationId = view.dismissedStationId,
+	})
+end
+
+function LobbyInteractionCatalog.leaveLaunchPad(
+	view: LobbyInteractionView,
+	padId: string
+): LobbyInteractionView
+	if view.activePadId ~= padId and view.dismissedPadId ~= padId then
+		return view
+	end
+	local clearingActive = view.activePadId == padId
+	return table.freeze({
+		activeStationId = view.activeStationId,
+		activePadId = if clearingActive then nil else view.activePadId,
+		padStatus = if clearingActive then "Idle" :: PadReadyStatus else view.padStatus,
+		lastStubMessage = if clearingActive and view.activeStationId == nil
+			then nil
+			else view.lastStubMessage,
+		dismissedPadId = if view.dismissedPadId == padId then nil else view.dismissedPadId,
+		dismissedStationId = view.dismissedStationId,
 	})
 end
 
@@ -404,6 +604,8 @@ function LobbyInteractionCatalog.triggerLaunchStub(view: LobbyInteractionView): 
 		activePadId = view.activePadId,
 		padStatus = "Queued" :: PadReadyStatus,
 		lastStubMessage = string.format("Matchmaking stub queued: %s", pad.label),
+		dismissedPadId = view.dismissedPadId,
+		dismissedStationId = view.dismissedStationId,
 	})
 end
 
@@ -421,6 +623,8 @@ function LobbyInteractionCatalog.triggerStationAction(
 		activePadId = view.activePadId,
 		padStatus = view.padStatus,
 		lastStubMessage = string.format("%s · %s (stub)", prompt.panelTitle, actionLabel),
+		dismissedPadId = view.dismissedPadId,
+		dismissedStationId = view.dismissedStationId,
 	})
 end
 

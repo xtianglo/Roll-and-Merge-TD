@@ -40,7 +40,8 @@ local prompts: { [string]: ProximityPrompt } = {}
 local bindings: { [ObjectValue]: any } = {}
 local launchPadSignal: LemonSignal.Signal<string, LaunchPadEventKind> = LemonSignal.new() :: any
 local stationSignal: LemonSignal.Signal<string, string?> = LemonSignal.new() :: any
-local activePadIdCached: string? = nil
+local occupiedPadId: string? = nil
+local occupiedStationId: string? = nil
 local pollAccum = 0
 
 local function fireLaunchCallbacks(padId: string, event: LaunchPadEventKind): ()
@@ -96,12 +97,12 @@ local function trackBinding(inst: Instance): ()
 				return
 			end
 			prompts[id] = item
-			target:Connect(item.Triggered, function()
-				if prompts[id] == item and not SessionController.isMatchMode() then
-					LobbyInteractionController.openStation(id)
-				end
-			end)
+			local wasEnabled = item.Enabled
+			item.Enabled = false
 			target:Add(function()
+				if item.Parent ~= nil then
+					item.Enabled = wasEnabled
+				end
 				if prompts[id] == item then
 					prompts[id] = nil
 				end
@@ -125,16 +126,12 @@ local function trackBinding(inst: Instance): ()
 			local hex = item:GetAttribute("BaseColorHex")
 			local base = if type(hex) == "string" then LobbyBuildKit.hexColor3(hex) else item.Color
 			pieces[item] = base
-			if activePadIdCached == id then
+			if occupiedPadId == id then
 				item.Color = READY_HIGHLIGHT_COLOR
 			end
 			target:Add(function()
 				pieces[item] = nil
-				if
-					item.Parent
-					and activePadIdCached == id
-					and item.Color == READY_HIGHLIGHT_COLOR
-				then
+				if item.Parent and occupiedPadId == id and item.Color == READY_HIGHLIGHT_COLOR then
 					item.Color = base
 				end
 			end)
@@ -160,36 +157,121 @@ local function findOccupiedPadId(worldPos: Vector3): string?
 	return nil
 end
 
-local function setOccupiedPad(detectedPadId: string?): ()
-	if detectedPadId == activePadIdCached then
+local function findNearestStationId(worldPos: Vector3): string?
+	local bestId: string? = nil
+	local bestDist = math.huge
+	for id, prompt in prompts do
+		local parent = prompt.Parent
+		if parent ~= nil and parent:IsA("BasePart") and parent.Parent ~= nil then
+			local spec = LobbyInteractionCatalog.getStationPrompt(id)
+			local radius = if prompt.MaxActivationDistance > 0
+				then prompt.MaxActivationDistance
+				elseif spec ~= nil then spec.maxActivationDistance
+				else 14
+			local dist = (parent.Position - worldPos).Magnitude
+			if
+				dist <= radius
+				and (
+					dist < bestDist - 1e-4
+					or (math.abs(dist - bestDist) <= 1e-4 and (bestId == nil or id < bestId))
+				)
+			then
+				bestDist = dist
+				bestId = id
+			end
+		end
+	end
+	return bestId
+end
+
+local function syncPadOccupancy(detectedPadId: string?): ()
+	if detectedPadId == occupiedPadId then
+		if detectedPadId ~= nil then
+			local prev = stateAtom()
+			if prev.activePadId == nil and prev.dismissedPadId ~= detectedPadId then
+				local nextView = LobbyInteractionCatalog.enterLaunchPad(prev, detectedPadId)
+				if nextView ~= prev then
+					setPadVisualReady(detectedPadId, true)
+					stateAtom(nextView)
+					fireLaunchCallbacks(detectedPadId, "enter")
+				end
+			end
+		end
 		return
 	end
 
-	local prevPadId = activePadIdCached
-	activePadIdCached = detectedPadId
+	local prevPadId = occupiedPadId
+	occupiedPadId = detectedPadId
 
 	if prevPadId ~= nil then
 		setPadVisualReady(prevPadId, false)
-		stateAtom(LobbyInteractionCatalog.leaveLaunchPad(stateAtom(), prevPadId))
-		fireLaunchCallbacks(prevPadId, "leave")
+		local prev = stateAtom()
+		local nextView = LobbyInteractionCatalog.leaveLaunchPad(prev, prevPadId)
+		if nextView ~= prev then
+			stateAtom(nextView)
+			fireLaunchCallbacks(prevPadId, "leave")
+		end
 	end
 
 	if detectedPadId ~= nil then
 		setPadVisualReady(detectedPadId, true)
-		stateAtom(LobbyInteractionCatalog.enterLaunchPad(stateAtom(), detectedPadId))
-		fireLaunchCallbacks(detectedPadId, "enter")
+		local prev = stateAtom()
+		local nextView = LobbyInteractionCatalog.enterLaunchPad(prev, detectedPadId)
+		if nextView ~= prev then
+			stateAtom(nextView)
+			fireLaunchCallbacks(detectedPadId, "enter")
+		end
 	end
 end
 
-local function updatePadOccupancy(): ()
+local function syncStationOccupancy(detectedStationId: string?): ()
+	if detectedStationId == occupiedStationId then
+		if detectedStationId ~= nil then
+			local prev = stateAtom()
+			if prev.activeStationId == nil and prev.dismissedStationId ~= detectedStationId then
+				local nextView = LobbyInteractionCatalog.enterStation(prev, detectedStationId)
+				if nextView ~= prev then
+					stateAtom(nextView)
+					fireStationCallbacks(detectedStationId, nil)
+				end
+			end
+		end
+		return
+	end
+
+	local prevStationId = occupiedStationId
+	occupiedStationId = detectedStationId
+
+	if prevStationId ~= nil then
+		local prev = stateAtom()
+		local nextView = LobbyInteractionCatalog.leaveStation(prev, prevStationId)
+		if nextView ~= prev then
+			stateAtom(nextView)
+		end
+	end
+
+	if detectedStationId ~= nil then
+		local prev = stateAtom()
+		local nextView = LobbyInteractionCatalog.enterStation(prev, detectedStationId)
+		if nextView ~= prev then
+			stateAtom(nextView)
+			fireStationCallbacks(detectedStationId, nil)
+		end
+	end
+end
+
+local function updateProximityOccupancy(): ()
 	local localPlayer = Players.LocalPlayer
 	local character = if localPlayer ~= nil then localPlayer.Character else nil
 	local rootPart = if character ~= nil then character:FindFirstChild("HumanoidRootPart") else nil
 	local detectedPadId: string? = nil
+	local detectedStationId: string? = nil
 	if rootPart ~= nil and rootPart:IsA("BasePart") then
 		detectedPadId = findOccupiedPadId(rootPart.Position)
+		detectedStationId = findNearestStationId(rootPart.Position)
 	end
-	setOccupiedPad(detectedPadId)
+	syncPadOccupancy(detectedPadId)
+	syncStationOccupancy(detectedStationId)
 end
 
 function LobbyInteractionController.openStation(stationId: string): ()
@@ -220,6 +302,49 @@ function LobbyInteractionController.closeStation(): ()
 	end
 end
 
+function LobbyInteractionController.dismissStation(): ()
+	local prev = stateAtom()
+	local nextView = if occupiedStationId ~= nil
+			and prev.activeStationId == occupiedStationId
+		then LobbyInteractionCatalog.dismissStation(prev)
+		else LobbyInteractionCatalog.closeStation(prev)
+	if nextView ~= prev then
+		stateAtom(nextView)
+	end
+end
+
+function LobbyInteractionController.dismissLaunchPad(): ()
+	local prev = stateAtom()
+	if prev.activePadId == nil then
+		return
+	end
+	local nextView = if occupiedPadId ~= nil and prev.activePadId == occupiedPadId
+		then LobbyInteractionCatalog.dismissLaunchPad(prev)
+		else LobbyInteractionCatalog.leaveLaunchPad(prev, prev.activePadId)
+	if nextView ~= prev then
+		stateAtom(nextView)
+	end
+end
+
+function LobbyInteractionController.requestTeleport(
+	kind: LobbyInteractionCatalog.LobbyTeleportKind,
+	targetId: string
+): ()
+	if SessionController.isMatchMode() then
+		return
+	end
+	if not LobbyInteractionCatalog.isValidTeleportTarget(kind, targetId) then
+		return
+	end
+	local prev = stateAtom()
+	local cleared = LobbyInteractionCatalog.clearDismissalForTeleport(prev, kind, targetId)
+	if cleared ~= prev then
+		stateAtom(cleared)
+	end
+	SessionController.requestLobbyTeleport(kind, targetId)
+	updateProximityOccupancy()
+end
+
 function LobbyInteractionController.triggerStationAction(stationId: string, actionLabel: string): ()
 	local prev = stateAtom()
 	local nextView = LobbyInteractionCatalog.triggerStationAction(prev, stationId, actionLabel)
@@ -233,7 +358,7 @@ function LobbyInteractionController.triggerLaunchStub(padIdOverride: string?): (
 	if SessionController.isMatchMode() then
 		return
 	end
-	updatePadOccupancy()
+	updateProximityOccupancy()
 	local current = stateAtom()
 	local targetPadId = current.activePadId
 	if
@@ -267,6 +392,10 @@ function LobbyInteractionController.getSummary(): {
 	started: boolean,
 	activeStationId: string?,
 	activePadId: string?,
+	dismissedStationId: string?,
+	dismissedPadId: string?,
+	occupiedStationId: string?,
+	occupiedPadId: string?,
 	padStatus: string,
 	lastStubMessage: string?,
 	cachedPadCount: number,
@@ -285,6 +414,10 @@ function LobbyInteractionController.getSummary(): {
 		started = started,
 		activeStationId = view.activeStationId,
 		activePadId = view.activePadId,
+		dismissedStationId = view.dismissedStationId,
+		dismissedPadId = view.dismissedPadId,
+		occupiedStationId = occupiedStationId,
+		occupiedPadId = occupiedPadId,
 		padStatus = view.padStatus,
 		lastStubMessage = view.lastStubMessage,
 		cachedPadCount = padCount,
@@ -305,6 +438,9 @@ function LobbyInteractionController.Init(_registry: { [string]: any }): ()
 			openStation = LobbyInteractionController.openStation,
 			toggleStation = LobbyInteractionController.toggleStation,
 			closeStation = LobbyInteractionController.closeStation,
+			dismissStation = LobbyInteractionController.dismissStation,
+			dismissLaunchPad = LobbyInteractionController.dismissLaunchPad,
+			requestTeleport = LobbyInteractionController.requestTeleport,
 			triggerStationAction = LobbyInteractionController.triggerStationAction,
 			triggerLaunchStub = LobbyInteractionController.triggerLaunchStub,
 			getVisualRingColor = function(padId: string): Color3?
@@ -339,7 +475,8 @@ function LobbyInteractionController.Start(): ()
 			function(session: SessionController.ClientSessionView)
 				if session.mode == "Match" then
 					LobbyInteractionController.closeStation()
-					setOccupiedPad(nil)
+					syncPadOccupancy(nil)
+					syncStationOccupancy(nil)
 					return
 				end
 
@@ -353,6 +490,8 @@ function LobbyInteractionController.Start(): ()
 						activePadId = prev.activePadId,
 						padStatus = nextStatus :: LobbyInteractionCatalog.PadReadyStatus,
 						lastStubMessage = session.lastMessage,
+						dismissedPadId = prev.dismissedPadId,
+						dismissedStationId = prev.dismissedStationId,
 					}))
 				end
 			end
@@ -371,14 +510,14 @@ function LobbyInteractionController.Start(): ()
 				return
 			end
 			pollAccum = 0
-			updatePadOccupancy()
+			updateProximityOccupancy()
 		end)
 	)
 end
 
 function LobbyInteractionController.Destroy(): ()
-	if activePadIdCached ~= nil then
-		setPadVisualReady(activePadIdCached, false)
+	if occupiedPadId ~= nil then
+		setPadVisualReady(occupiedPadId, false)
 	end
 	controllerTrove:Clean()
 	table.clear(padParts)
@@ -387,7 +526,8 @@ function LobbyInteractionController.Destroy(): ()
 	table.clear(bindings)
 	launchPadSignal:DisconnectAll()
 	stationSignal:DisconnectAll()
-	activePadIdCached = nil
+	occupiedPadId = nil
+	occupiedStationId = nil
 	pollAccum = 0
 	stateAtom(LobbyInteractionCatalog.createInitialView())
 	started = false

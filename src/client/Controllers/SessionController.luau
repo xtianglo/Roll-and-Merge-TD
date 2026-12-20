@@ -47,6 +47,16 @@ function SessionController.requestReturnToLobby(): ()
 	NetClient.ReturnToLobby.Fire()
 end
 
+function SessionController.requestLobbyTeleport(
+	kind: NetTypes.LobbyTeleportKindEnum,
+	targetId: string
+): ()
+	NetClient.LobbyTeleport.Fire({
+		Kind = kind,
+		TargetId = targetId,
+	})
+end
+
 function SessionController.isMatchMode(): boolean
 	return sessionAtom().mode == "Match"
 end
@@ -69,6 +79,7 @@ function SessionController.Init(_registry: { [string]: any }): ()
 			end,
 			requestLaunch = SessionController.requestLaunch,
 			requestReturnToLobby = SessionController.requestReturnToLobby,
+			requestLobbyTeleport = SessionController.requestLobbyTeleport,
 		})
 	end
 end

@@ -126,8 +126,11 @@ function LobbyHudController.Start(): ()
 			interactionState = interactionState,
 			viewportScale = scaleSource,
 			settings = settings,
-			onToggleStation = LobbyInteractionController.toggleStation,
-			onCloseStation = LobbyInteractionController.closeStation,
+			onToggleStation = function(stationId: string)
+				LobbyInteractionController.requestTeleport("Station", stationId)
+			end,
+			onCloseStation = LobbyInteractionController.dismissStation,
+			onDismissLaunchPad = LobbyInteractionController.dismissLaunchPad,
 			onStationAction = LobbyInteractionController.triggerStationAction,
 			onTriggerLaunch = function(padId: string)
 				LobbyInteractionController.triggerLaunchStub(padId)

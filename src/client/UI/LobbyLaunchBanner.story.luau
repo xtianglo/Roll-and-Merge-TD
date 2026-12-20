@@ -28,6 +28,7 @@ return {
 		return LobbyLaunchBanner({
 			interactionState = stateDerived,
 			onTriggerLaunch = function() end,
+			onDismissLaunchPad = function() end,
 		})
 	end,
 }
