@@ -104,7 +104,7 @@ local function buildGearIcon(iconColor: () -> Color3): Frame
 			Name = "Ring",
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.fromScale(0.5, 0.5),
-			Size = UDim2.fromOffset(12, 12),
+			Size = UDim2.fromOffset(11, 11),
 			BackgroundTransparency = 1,
 
 			create("UICorner")({
@@ -113,13 +113,13 @@ local function buildGearIcon(iconColor: () -> Color3): Frame
 
 			create("UIStroke")({
 				Color = iconColor,
-				Thickness = 2.6,
+				Thickness = 2.2,
 			}),
 		}),
 	}
 
 	local toothCount = 8
-	local toothRadius = 7.5
+	local toothRadius = 7.6
 	for i = 0, toothCount - 1 do
 		local angleDeg = i * (360 / toothCount)
 		local angleRad = math.rad(angleDeg)
@@ -131,7 +131,7 @@ local function buildGearIcon(iconColor: () -> Color3): Frame
 				Name = "Tooth_" .. tostring(i + 1),
 				AnchorPoint = Vector2.new(0.5, 0.5),
 				Position = UDim2.new(0.5, tx, 0.5, ty),
-				Size = UDim2.fromOffset(4, 3.6),
+				Size = UDim2.fromOffset(4.5, 2.8),
 				Rotation = angleDeg,
 				BackgroundColor3 = iconColor,
 				BorderSizePixel = 0,
@@ -242,11 +242,13 @@ local function buildTopLeftUtilityBar(
 	visualPxOverride: number?
 ): Frame
 	local visualPx = if visualPxOverride ~= nil then visualPxOverride else buttonPx
+	local invisibleInset = math.max(0, buttonPx - visualPx)
+	local listGap = math.max(0, LOBBY.GAP - invisibleInset)
 	return create("Frame")({
 		Name = "TopLeftUtilityBar",
 		AnchorPoint = anchorPoint,
 		Position = position,
-		Size = UDim2.fromOffset(buttonPx * 2 + LOBBY.GAP, buttonPx),
+		Size = UDim2.fromOffset(buttonPx * 2 + listGap, buttonPx),
 		BackgroundTransparency = 1,
 		ZIndex = zIndex,
 
@@ -254,7 +256,7 @@ local function buildTopLeftUtilityBar(
 			FillDirection = Enum.FillDirection.Horizontal,
 			HorizontalAlignment = Enum.HorizontalAlignment.Left,
 			VerticalAlignment = Enum.VerticalAlignment.Center,
-			Padding = UDim.new(0, LOBBY.GAP),
+			Padding = UDim.new(0, listGap),
 			SortOrder = Enum.SortOrder.LayoutOrder,
 		}),
 
@@ -510,8 +512,8 @@ local function LobbyHud(props: LobbyHudProps): Frame
 				toggleManual,
 				toggleSettings,
 				safeSettings,
-				Vector2.new(0, 0.5),
-				UDim2.new(0, LOBBY.MARGIN, 0.5, 0),
+				Vector2.new(0, 1),
+				UDim2.new(0, 4, 1, 0),
 				10,
 				TOPBAR_VISUAL_PX
 			),
