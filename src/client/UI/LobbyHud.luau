@@ -90,54 +90,141 @@ local function resolvePadAccent(padId: string, fallback: Color3): Color3
 	return fallback
 end
 
+local TOPBAR_VISUAL_PX = 44
+
+local function buildGearIcon(iconColor: () -> Color3): Frame
+	local children: { any } = {
+		Name = "GearIcon",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(20, 20),
+		BackgroundTransparency = 1,
+
+		create("Frame")({
+			Name = "Ring",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(12, 12),
+			BackgroundTransparency = 1,
+
+			create("UICorner")({
+				CornerRadius = UDim.new(0.5, 0),
+			}),
+
+			create("UIStroke")({
+				Color = iconColor,
+				Thickness = 2.6,
+			}),
+		}),
+	}
+
+	local toothCount = 8
+	local toothRadius = 7.5
+	for i = 0, toothCount - 1 do
+		local angleDeg = i * (360 / toothCount)
+		local angleRad = math.rad(angleDeg)
+		local tx = math.cos(angleRad) * toothRadius
+		local ty = math.sin(angleRad) * toothRadius
+		table.insert(
+			children,
+			create("Frame")({
+				Name = "Tooth_" .. tostring(i + 1),
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.new(0.5, tx, 0.5, ty),
+				Size = UDim2.fromOffset(4, 3.6),
+				Rotation = angleDeg,
+				BackgroundColor3 = iconColor,
+				BorderSizePixel = 0,
+
+				create("UICorner")({
+					CornerRadius = UDim.new(0, 1),
+				}),
+			})
+		)
+	end
+
+	return create("Frame")(children)
+end
+
 local function makeUtilityPillButton(
 	name: string,
 	layoutOrder: number,
-	glyph: string,
+	iconKind: "guide" | "settings",
 	buttonPx: number,
+	visualPx: number,
 	isActive: () -> boolean,
 	safeSettings: () -> PlayerSettingsData,
 	onActivated: () -> ()
 ): TextButton
+	local hovered = Vide.source(false)
+
+	local function iconColor(): Color3
+		return if isActive() then Theme.Colors.Background else Theme.Colors.TopbarIcon
+	end
+
 	return create("TextButton")({
 		Name = name,
 		LayoutOrder = layoutOrder,
 		Size = UDim2.fromOffset(buttonPx, buttonPx),
-		BackgroundColor3 = function()
-			return if isActive() then Theme.Colors.Accent else Theme.Colors.Background
-		end,
-		BackgroundTransparency = function()
-			return if isActive() then 0.08 else 0.25
-		end,
+		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		Active = true,
-		AutoButtonColor = true,
-		Font = Theme.Typography.HeadingFont,
-		TextSize = function()
-			return Theme.Typography.TitleSize + PlayerSettings.getTextSizeDelta(safeSettings())
-		end,
-		TextColor3 = function()
-			return if isActive() then Theme.Colors.Background else Theme.Colors.TextPrimary
-		end,
-		Text = glyph,
+		AutoButtonColor = false,
+		Text = "",
 		Activated = onActivated,
+		MouseEnter = function()
+			hovered(true)
+		end,
+		MouseLeave = function()
+			hovered(false)
+		end,
 
-		create("UICorner")({
-			CornerRadius = UDim.new(0.5, 0),
-		}),
-
-		create("UIStroke")({
-			Color = function()
+		create("Frame")({
+			Name = "Pill",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(visualPx, visualPx),
+			BackgroundColor3 = function()
 				if isActive() then
-					return Theme.Colors.TextPrimary
+					return Theme.Colors.Accent
 				end
-				return if safeSettings().highContrastText
-					then Theme.Colors.TextPrimary
-					else Theme.Colors.Border
+				return if hovered() then Theme.Colors.TopbarPillHover else Theme.Colors.TopbarPill
 			end,
-			Thickness = function()
-				return if isActive() or safeSettings().highContrastText then 2 else 1
+			BackgroundTransparency = function()
+				return if isActive() then 0.06 else 0.08
 			end,
+			BorderSizePixel = 0,
+
+			create("UICorner")({
+				CornerRadius = UDim.new(0.5, 0),
+			}),
+
+			create("UIStroke")({
+				Color = Theme.Colors.TextPrimary,
+				Thickness = function()
+					return if isActive() or safeSettings().highContrastText then 2 else 0
+				end,
+				Transparency = function()
+					return if isActive() or safeSettings().highContrastText then 0 else 1
+				end,
+			}),
+
+			if iconKind == "guide"
+				then create("TextLabel")({
+					Name = "GuideGlyph",
+					AnchorPoint = Vector2.new(0.5, 0.5),
+					Position = UDim2.fromScale(0.5, 0.5),
+					Size = UDim2.fromScale(1, 1),
+					BackgroundTransparency = 1,
+					Font = Theme.Typography.HeadingFont,
+					TextSize = function()
+						return Theme.Typography.TitleSize
+							+ PlayerSettings.getTextSizeDelta(safeSettings())
+					end,
+					TextColor3 = iconColor,
+					Text = "?",
+				})
+				else buildGearIcon(iconColor),
 		}),
 	})
 end
@@ -151,8 +238,10 @@ local function buildTopLeftUtilityBar(
 	safeSettings: () -> PlayerSettingsData,
 	anchorPoint: Vector2,
 	position: UDim2 | (() -> UDim2),
-	zIndex: number
+	zIndex: number,
+	visualPxOverride: number?
 ): Frame
+	local visualPx = if visualPxOverride ~= nil then visualPxOverride else buttonPx
 	return create("Frame")({
 		Name = "TopLeftUtilityBar",
 		AnchorPoint = anchorPoint,
@@ -172,8 +261,9 @@ local function buildTopLeftUtilityBar(
 		makeUtilityPillButton(
 			"LobbyGuideButton",
 			1,
-			"?",
+			"guide",
 			buttonPx,
+			visualPx,
 			isManualOpen,
 			safeSettings,
 			onToggleManual
@@ -182,8 +272,9 @@ local function buildTopLeftUtilityBar(
 		makeUtilityPillButton(
 			"LobbySettingsButton",
 			2,
-			"⚙",
+			"settings",
 			buttonPx,
+			visualPx,
 			isSettingsOpen,
 			safeSettings,
 			onToggleSettings
@@ -421,7 +512,8 @@ local function LobbyHud(props: LobbyHudProps): Frame
 				safeSettings,
 				Vector2.new(0, 0.5),
 				UDim2.new(0, LOBBY.MARGIN, 0.5, 0),
-				10
+				10,
+				TOPBAR_VISUAL_PX
 			),
 		})
 	end

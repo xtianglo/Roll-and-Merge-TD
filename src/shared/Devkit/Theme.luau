@@ -14,6 +14,9 @@ Theme.Colors = {
 	Danger = Color3.fromRGB(235, 86, 86),
 	TextPrimary = Color3.fromRGB(238, 243, 250),
 	TextSecondary = Color3.fromRGB(162, 176, 198),
+	TopbarPill = Color3.fromRGB(18, 18, 21),
+	TopbarPillHover = Color3.fromRGB(36, 36, 40),
+	TopbarIcon = Color3.fromRGB(255, 255, 255),
 }
 
 Theme.Combat = {
