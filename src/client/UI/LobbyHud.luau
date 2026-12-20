@@ -23,6 +23,7 @@ export type LobbyHudProps = {
 	settings: (() -> PlayerSettingsData)?,
 	onToggleStation: (string) -> (),
 	onCloseStation: () -> (),
+	onDismissLaunchPad: () -> (),
 	onStationAction: (string, string) -> (),
 	onTriggerLaunch: (string) -> (),
 }
@@ -125,6 +126,7 @@ local function LobbyHud(props: LobbyHudProps): Frame
 				LobbyLaunchBanner({
 					interactionState = props.interactionState,
 					onTriggerLaunch = props.onTriggerLaunch,
+					onDismissLaunchPad = props.onDismissLaunchPad,
 				}),
 
 				LobbyShortcutBar({

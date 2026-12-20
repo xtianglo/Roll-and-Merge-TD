@@ -343,6 +343,60 @@ test.suite("Lobby HQ assembly & export", function()
 		end
 	)
 
+	test.case("computes dynamic pad and station arrival CFrames from live anchors", function()
+		local ship = loadShip()
+		local anchors = LobbyWorldSelection.resolveInteractions(ship, Layout, Catalog)
+
+		for padId, pad in pairs(anchors.pads) do
+			local arrival = LobbyWorldSelection.padArrivalFrame(pad, 3.5)
+			check.is_true(
+				Catalog.containsPoint(pad.CFrame, pad.Size, arrival.Position),
+				"padArrivalFrame outside trigger: " .. padId
+			)
+			for _, desc in ipairs(ship:GetDescendants()) do
+				if desc:IsA("BasePart") and desc ~= pad and desc.CanCollide then
+					local rel = desc.CFrame:PointToObjectSpace(arrival.Position)
+					local h = desc.Size * 0.5
+					local inside = math.abs(rel.X) < h.X
+						and math.abs(rel.Y) < h.Y
+						and math.abs(rel.Z) < h.Z
+					check.is_false(
+						inside,
+						"Collidable part obstructs pad arrival "
+							.. padId
+							.. ": "
+							.. desc:GetFullName()
+					)
+				end
+			end
+		end
+
+		for stationId, prompt in pairs(anchors.prompts) do
+			local anchor = prompt.Parent :: any
+			local arrival = LobbyWorldSelection.stationArrivalFrame(anchor, 3.5, 3.0, nil)
+			local dist = (arrival.Position - anchor.CFrame.Position).Magnitude
+			check.is_true(
+				dist <= prompt.MaxActivationDistance,
+				"stationArrivalFrame outside MaxActivationDistance: " .. stationId
+			)
+			local toAnchor = anchor.CFrame.Position - arrival.Position
+			local flatToAnchor = roblox.Vector3.new(toAnchor.X, 0, toAnchor.Z).Unit
+			check.is_true(
+				arrival.LookVector:Dot(flatToAnchor) > 0.99,
+				"stationArrivalFrame should face station anchor: " .. stationId
+			)
+		end
+
+		-- Moving and rotating an anchor updates arrival dynamically
+		local clonedAnchor = (anchors.prompts.units.Parent :: any):Clone()
+		local origFrame = LobbyWorldSelection.stationArrivalFrame(clonedAnchor, 3.5, 3.0, 0)
+		clonedAnchor.CFrame = roblox.CFrame.new(10, 4, -15)
+			* roblox.CFrame.Angles(0, math.pi * 0.5, 0)
+		local movedFrame = LobbyWorldSelection.stationArrivalFrame(clonedAnchor, 3.5, 3.0, 0)
+		check.is_true((movedFrame.Position - origFrame.Position).Magnitude > 10)
+		check.is_true(movedFrame.LookVector:Dot(clonedAnchor.CFrame.LookVector) > 0.99)
+	end)
+
 	test.case("assembles Backdrop + Lighting + Ship together and passes WorldAuditCore", function()
 		local place = roblox.Instance.new("DataModel")
 		Backdrop.install(place, fs.readFile("assets/exports/SkyCarrierBackdrop.rbxm"))

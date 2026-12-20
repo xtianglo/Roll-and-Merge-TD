@@ -213,6 +213,17 @@ struct LaunchPadPayload {
     PadId: string,
 }
 
+enum LobbyTeleportKindEnum = {
+    Pad,
+    Mode,
+    Station,
+}
+
+struct LobbyTeleportPayload {
+    Kind: LobbyTeleportKindEnum,
+    TargetId: string,
+}
+
 struct SessionChangedPayload {
     Mode: SessionModeEnum,
     PadId: string,
@@ -408,6 +419,13 @@ event LaunchFromPad {
     Type: Reliable,
     Call: SingleSync,
     Data: LaunchPadPayload,
+}
+
+event LobbyTeleport {
+    From: Client,
+    Type: Reliable,
+    Call: SingleSync,
+    Data: LobbyTeleportPayload,
 }
 
 event ReturnToLobby {

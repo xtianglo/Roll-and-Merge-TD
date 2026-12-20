@@ -9,6 +9,8 @@ local Workspace = game:GetService("Workspace")
 local LemonSignal = require("@game/ReplicatedStorage/Packages/LemonSignal")
 local Trove = require("@game/ReplicatedStorage/Packages/Trove")
 local StudioBridge = require("@game/ReplicatedStorage/Shared/Devkit/StudioBridge")
+local NetServer = require("@game/ReplicatedStorage/Shared/Generated/Net/Server")
+local NetTypes = require("@game/ReplicatedStorage/Shared/Generated/Net/Types")
 local LobbyInteractionCatalog =
 	require("@game/ReplicatedStorage/Shared/Modules/LobbyInteractionCatalog")
 local LobbyLayoutConfig = require("@game/ReplicatedStorage/Shared/Modules/LobbyLayoutConfig")
@@ -16,10 +18,17 @@ local LobbyWorldSelection = require("../LobbyWorldSelection")
 
 export type LaunchCallback = (player: Player, padId: string) -> ()
 
+local TELEPORT_COOLDOWN_SEC = 0.35
+local DEFAULT_STATION_STAND_OFFSET = 3.0
+
 local LobbyService = {}
 
 local serviceTrove = Trove.new()
 local playerTroves: { [Player]: any } = {}
+local lastTeleportAt: { [Player]: number } = {}
+local floorRayParams = RaycastParams.new()
+floorRayParams.FilterType = Enum.RaycastFilterType.Include
+floorRayParams.RespectCanCollide = true
 local initialized = false
 local started = false
 local worldRoot: Instance? = nil
@@ -72,6 +81,140 @@ local function isPlayerInLobby(player: Player): boolean
 	return sessionService.isPlayerInLobby(player) == true
 end
 
+local function computeCharacterClearance(humanoid: Humanoid?, rootPart: BasePart?): number
+	if humanoid ~= nil and rootPart ~= nil then
+		return math.max(3.5, humanoid.HipHeight + rootPart.Size.Y / 2)
+	end
+	return 3.5
+end
+
+local function collectPadOccupancy(excludePlayer: Player?): { [string]: number }
+	local occupancy: { [string]: number } = {}
+	local index = anchors
+	if index == nil then
+		return occupancy
+	end
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player ~= excludePlayer and isPlayerInLobby(player) then
+			local character = player.Character
+			local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+			if root ~= nil and root:IsA("BasePart") then
+				for padId, pad in index.pads do
+					if
+						pad:IsDescendantOf(Workspace)
+						and LobbyInteractionCatalog.containsPoint(
+							pad.CFrame,
+							pad.Size,
+							root.Position
+						)
+					then
+						occupancy[padId] = (occupancy[padId] or 0) + 1
+						break
+					end
+				end
+			end
+		end
+	end
+	return occupancy
+end
+
+function LobbyService.resolveTeleportCFrame(
+	kind: LobbyInteractionCatalog.LobbyTeleportKind,
+	targetId: string,
+	clearance: number,
+	excludePlayer: Player?
+): (CFrame?, string?)
+	local index = anchors
+	if index == nil then
+		return nil, nil
+	end
+
+	if kind == "Pad" then
+		local pad: BasePart? = index.pads[targetId]
+		if pad == nil or not pad:IsDescendantOf(Workspace) then
+			return nil, nil
+		end
+		return LobbyWorldSelection.padArrivalFrame(pad, clearance), targetId
+	elseif kind == "Mode" then
+		local padId =
+			LobbyInteractionCatalog.resolveModePadId(targetId, collectPadOccupancy(excludePlayer))
+		if padId == nil then
+			return nil, nil
+		end
+		local pad: BasePart? = index.pads[padId]
+		if pad == nil or not pad:IsDescendantOf(Workspace) then
+			return nil, nil
+		end
+		return LobbyWorldSelection.padArrivalFrame(pad, clearance), padId
+	elseif kind == "Station" then
+		local prompt: ProximityPrompt? = index.prompts[targetId]
+		if prompt == nil or not prompt:IsDescendantOf(Workspace) then
+			return nil, nil
+		end
+		local parentPart = prompt.Parent
+		if parentPart == nil or not parentPart:IsA("BasePart") then
+			return nil, nil
+		end
+		local standOffset = math.min(
+			DEFAULT_STATION_STAND_OFFSET,
+			math.max(1.5, prompt.MaxActivationDistance * 0.4)
+		)
+		local prelim =
+			LobbyWorldSelection.stationArrivalFrame(parentPart, clearance, standOffset, nil)
+		local rayOrigin =
+			Vector3.new(prelim.Position.X, parentPart.Position.Y + 6, prelim.Position.Z)
+		local hit = Workspace:Raycast(rayOrigin, Vector3.new(0, -16, 0), floorRayParams)
+		local floorY = if hit ~= nil then hit.Position.Y else nil
+		return LobbyWorldSelection.stationArrivalFrame(parentPart, clearance, standOffset, floorY),
+			targetId
+	end
+
+	return nil, nil
+end
+
+function LobbyService.teleportPlayerToTarget(
+	player: Player,
+	kind: LobbyInteractionCatalog.LobbyTeleportKind,
+	targetId: string
+): boolean
+	if not started or anchors == nil or not isPlayerInLobby(player) then
+		return false
+	end
+
+	local now = os.clock()
+	local prevAt = lastTeleportAt[player]
+	if prevAt ~= nil and (now - prevAt) < TELEPORT_COOLDOWN_SEC then
+		return false
+	end
+
+	local character = player.Character
+	local rootPart = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	if
+		character == nil
+		or rootPart == nil
+		or not rootPart:IsA("BasePart")
+		or humanoid == nil
+		or humanoid.Health <= 0
+	then
+		return false
+	end
+
+	local clearance = computeCharacterClearance(humanoid, rootPart)
+	local targetFrame = LobbyService.resolveTeleportCFrame(kind, targetId, clearance, player)
+	if targetFrame == nil then
+		return false
+	end
+
+	lastTeleportAt[player] = now
+	humanoid.AutoRotate = true
+	rootPart.Anchored = false
+	rootPart.AssemblyLinearVelocity = Vector3.zero
+	rootPart.AssemblyAngularVelocity = Vector3.zero
+	character:PivotTo(targetFrame)
+	return true
+end
+
 function LobbyService.spawnPlayerAtHQ(player: Player): ()
 	local character = player.Character
 	local index = anchors
@@ -87,17 +230,14 @@ function LobbyService.spawnPlayerAtHQ(player: Player): ()
 	end
 
 	local rootPart = character:FindFirstChild("HumanoidRootPart")
-	if rootPart ~= nil and rootPart:IsA("BasePart") then
-		rootPart.Anchored = false
-		rootPart.AssemblyLinearVelocity = Vector3.zero
-		rootPart.AssemblyAngularVelocity = Vector3.zero
+	local baseRoot = if rootPart ~= nil and rootPart:IsA("BasePart") then rootPart else nil
+	if baseRoot ~= nil then
+		baseRoot.Anchored = false
+		baseRoot.AssemblyLinearVelocity = Vector3.zero
+		baseRoot.AssemblyAngularVelocity = Vector3.zero
 	end
 
-	local clearance = if humanoid
-			and rootPart
-			and rootPart:IsA("BasePart")
-		then math.max(3.5, humanoid.HipHeight + rootPart.Size.Y / 2)
-		else 3.5
+	local clearance = computeCharacterClearance(humanoid, baseRoot)
 	character:PivotTo(LobbyWorldSelection.arrivalFrame(index.spawn, clearance))
 end
 
@@ -120,6 +260,7 @@ local function onCharacterAdded(player: Player, character: Model): ()
 end
 
 local function onPlayerRemoving(player: Player): ()
+	lastTeleportAt[player] = nil
 	local trove = playerTroves[player]
 	if trove ~= nil then
 		serviceTrove:Remove(trove)
@@ -154,6 +295,7 @@ local function bindSavedWorld(): boolean
 		LobbyWorldSelection.resolveInteractions(root, LobbyLayoutConfig, LobbyInteractionCatalog)
 	worldRoot = root
 	anchors = index
+	floorRayParams.FilterDescendantsInstances = { root }
 	publishBindings(index)
 	for player in playerTroves do
 		player.RespawnLocation = index.spawn
@@ -226,6 +368,8 @@ function LobbyService.Init(registry: { [string]: any }): ()
 			getInteractableSummary = function()
 				return LobbyService.getInteractableSummary()
 			end,
+			resolveTeleportCFrame = LobbyService.resolveTeleportCFrame,
+			teleportPlayerToTarget = LobbyService.teleportPlayerToTarget,
 		})
 	end
 end
@@ -240,6 +384,12 @@ function LobbyService.Start(): ()
 	bindSavedWorld()
 	started = true
 
+	serviceTrove:Add(
+		NetServer.LobbyTeleport.On(function(player: Player, payload: NetTypes.LobbyTeleportPayload)
+			LobbyService.teleportPlayerToTarget(player, payload.Kind, payload.TargetId)
+		end)
+	)
+
 	serviceTrove:Connect(Players.PlayerAdded, onPlayerAdded)
 	serviceTrove:Connect(Players.PlayerRemoving, onPlayerRemoving)
 	for _, player in ipairs(Players:GetPlayers()) do
@@ -252,6 +402,8 @@ function LobbyService.Destroy(): ()
 	serviceTrove:Clean()
 	anchors = nil
 	table.clear(playerTroves)
+	table.clear(lastTeleportAt)
+	floorRayParams.FilterDescendantsInstances = {}
 	launchSignal:DisconnectAll()
 	worldRoot = nil
 	started = false

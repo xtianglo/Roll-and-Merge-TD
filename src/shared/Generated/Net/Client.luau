@@ -160,13 +160,13 @@ local Queue: any = {
 
 local SerdesEvent = "?"
 local SerdesThread: thread?
-Queue.Reliable[2] = table.create(256)
-Queue.Reliable[15] = table.create(256)
+Queue.Reliable[3] = table.create(256)
 Queue.Reliable[16] = table.create(256)
+Queue.Reliable[17] = table.create(256)
 Queue.Unreliable[0] = table.create(256)
-Queue.Reliable[19] = table.create(256)
 Queue.Reliable[20] = table.create(256)
-Queue.Reliable[22] = table.create(256)
+Queue.Reliable[21] = table.create(256)
+Queue.Reliable[23] = table.create(256)
 export type SessionModeEnum = ("Lobby" | "Match")
 export type MatchStatusEnum = ("Active" | "Won" | "Lost")
 export type MatchEndReasonEnum = ("None" | "VictoryWave50" | "OverflowCountdown" | "BossTimer")
@@ -197,6 +197,8 @@ export type TooltipTriggerModeEnum = ("Tap" | "Hold" | "Off")
 export type HapticsModeEnum = ("On" | "BossAndMerge" | "Off")
 export type DragSnapModeEnum = ("Standard" | "Magnetic")
 export type LaunchPadPayload = { PadId: string }
+export type LobbyTeleportKindEnum = ("Pad" | "Mode" | "Station")
+export type LobbyTeleportPayload = { Kind: ("Pad" | "Mode" | "Station"), TargetId: string }
 export type SessionChangedPayload = { Mode: ("Lobby" | "Match"), PadId: string, OriginX: number, OriginY: number, OriginZ: number, Message: string }
 export type MoveOrSwapPayload = { FromTile: number, ToTile: number }
 export type TileIndexPayload = { TileIndex: number }
@@ -233,10 +235,32 @@ function SerdesFunctions.WriteEVENT_LaunchFromPad(Value: { PadId: string }): ()
 	buffer.writestring(SendBuffer, SendOffset, Value.PadId, Length)
 end
 
+function SerdesFunctions.WriteEVENT_LobbyTeleport(Value: { Kind: ("Pad" | "Mode" | "Station"), TargetId: string }): ()
+	-- Allocate BLOCK: 4 bytes
+	local BLOCK_START = Allocate(4)
+	buffer.writeu8(SendBuffer, BLOCK_START + 0, 1)
+	if Value.Kind == "Pad" then
+		buffer.writeu8(SendBuffer, BLOCK_START + 1, 0)
+	elseif Value.Kind == "Mode" then
+		buffer.writeu8(SendBuffer, BLOCK_START + 1, 1)
+	elseif Value.Kind == "Station" then
+		buffer.writeu8(SendBuffer, BLOCK_START + 1, 2)
+	else
+		error(`Unexpected enum: {Value.Kind}, expected one of "Pad" or "Mode" or "Station".`)
+	end
+	if typeof(Value.TargetId) ~= "string" then
+		error(`Expected Value.TargetId to be of type string, got {type(Value.TargetId)} instead.`)
+	end
+	local Length = #Value.TargetId
+	buffer.writeu16(SendBuffer, BLOCK_START + 2, Length)
+	Allocate(Length)
+	buffer.writestring(SendBuffer, SendOffset, Value.TargetId, Length)
+end
+
 function SerdesFunctions.WriteEVENT_ReturnToLobby(Value: nil): ()
 	-- Allocate BLOCK: 1 bytes
 	local BLOCK_START = Allocate(1)
-	buffer.writeu8(SendBuffer, BLOCK_START + 0, 1)
+	buffer.writeu8(SendBuffer, BLOCK_START + 0, 2)
 end
 
 function SerdesFunctions.ReadEVENT_SessionChanged(): ({ Mode: ("Lobby" | "Match"), PadId: string, OriginX: number, OriginY: number, OriginZ: number, Message: string })
@@ -265,19 +289,19 @@ end
 function SerdesFunctions.WriteEVENT_RequestInitialSync(Value: nil): ()
 	-- Allocate BLOCK: 1 bytes
 	local BLOCK_START = Allocate(1)
-	buffer.writeu8(SendBuffer, BLOCK_START + 0, 3)
+	buffer.writeu8(SendBuffer, BLOCK_START + 0, 4)
 end
 
 function SerdesFunctions.WriteEVENT_Summon(Value: nil): ()
 	-- Allocate BLOCK: 1 bytes
 	local BLOCK_START = Allocate(1)
-	buffer.writeu8(SendBuffer, BLOCK_START + 0, 4)
+	buffer.writeu8(SendBuffer, BLOCK_START + 0, 5)
 end
 
 function SerdesFunctions.WriteEVENT_MoveOrSwapTile(Value: { FromTile: number, ToTile: number }): ()
 	-- Allocate BLOCK: 3 bytes
 	local BLOCK_START = Allocate(3)
-	buffer.writeu8(SendBuffer, BLOCK_START + 0, 5)
+	buffer.writeu8(SendBuffer, BLOCK_START + 0, 6)
 	if typeof(Value.FromTile) ~= "number" then
 		error(`Expected Value.FromTile to be of type number, got {type(Value.FromTile)} instead.`)
 	end
@@ -291,7 +315,7 @@ end
 function SerdesFunctions.WriteEVENT_MergeTile(Value: { TileIndex: number }): ()
 	-- Allocate BLOCK: 2 bytes
 	local BLOCK_START = Allocate(2)
-	buffer.writeu8(SendBuffer, BLOCK_START + 0, 6)
+	buffer.writeu8(SendBuffer, BLOCK_START + 0, 7)
 	if typeof(Value.TileIndex) ~= "number" then
 		error(`Expected Value.TileIndex to be of type number, got {type(Value.TileIndex)} instead.`)
 	end
@@ -301,7 +325,7 @@ end
 function SerdesFunctions.WriteEVENT_PeelRerollTile(Value: { TileIndex: number }): ()
 	-- Allocate BLOCK: 2 bytes
 	local BLOCK_START = Allocate(2)
-	buffer.writeu8(SendBuffer, BLOCK_START + 0, 7)
+	buffer.writeu8(SendBuffer, BLOCK_START + 0, 8)
 	if typeof(Value.TileIndex) ~= "number" then
 		error(`Expected Value.TileIndex to be of type number, got {type(Value.TileIndex)} instead.`)
 	end
@@ -311,7 +335,7 @@ end
 function SerdesFunctions.WriteEVENT_SellTileUnit(Value: { TileIndex: number }): ()
 	-- Allocate BLOCK: 2 bytes
 	local BLOCK_START = Allocate(2)
-	buffer.writeu8(SendBuffer, BLOCK_START + 0, 8)
+	buffer.writeu8(SendBuffer, BLOCK_START + 0, 9)
 	if typeof(Value.TileIndex) ~= "number" then
 		error(`Expected Value.TileIndex to be of type number, got {type(Value.TileIndex)} instead.`)
 	end
@@ -321,7 +345,7 @@ end
 function SerdesFunctions.WriteEVENT_PurchaseUpgrade(Value: { Track: ("DiceGenerator" | "SummonOdds" | "BaseDamage" | "HighTierDamage") }): ()
 	-- Allocate BLOCK: 2 bytes
 	local BLOCK_START = Allocate(2)
-	buffer.writeu8(SendBuffer, BLOCK_START + 0, 9)
+	buffer.writeu8(SendBuffer, BLOCK_START + 0, 10)
 	if Value.Track == "DiceGenerator" then
 		buffer.writeu8(SendBuffer, BLOCK_START + 1, 0)
 	elseif Value.Track == "SummonOdds" then
@@ -338,7 +362,7 @@ end
 function SerdesFunctions.WriteEVENT_SelectDraftPick(Value: { ChoiceIndex: number }): ()
 	-- Allocate BLOCK: 2 bytes
 	local BLOCK_START = Allocate(2)
-	buffer.writeu8(SendBuffer, BLOCK_START + 0, 10)
+	buffer.writeu8(SendBuffer, BLOCK_START + 0, 11)
 	if typeof(Value.ChoiceIndex) ~= "number" then
 		error(`Expected Value.ChoiceIndex to be of type number, got {type(Value.ChoiceIndex)} instead.`)
 	end
@@ -348,13 +372,13 @@ end
 function SerdesFunctions.WriteEVENT_TriggerBounty(Value: nil): ()
 	-- Allocate BLOCK: 1 bytes
 	local BLOCK_START = Allocate(1)
-	buffer.writeu8(SendBuffer, BLOCK_START + 0, 11)
+	buffer.writeu8(SendBuffer, BLOCK_START + 0, 12)
 end
 
 function SerdesFunctions.WriteEVENT_MoveAvatar(Value: { TileIndex: number }): ()
 	-- Allocate BLOCK: 2 bytes
 	local BLOCK_START = Allocate(2)
-	buffer.writeu8(SendBuffer, BLOCK_START + 0, 12)
+	buffer.writeu8(SendBuffer, BLOCK_START + 0, 13)
 	if typeof(Value.TileIndex) ~= "number" then
 		error(`Expected Value.TileIndex to be of type number, got {type(Value.TileIndex)} instead.`)
 	end
@@ -364,13 +388,13 @@ end
 function SerdesFunctions.WriteEVENT_CastAvatarSkill(Value: nil): ()
 	-- Allocate BLOCK: 1 bytes
 	local BLOCK_START = Allocate(1)
-	buffer.writeu8(SendBuffer, BLOCK_START + 0, 13)
+	buffer.writeu8(SendBuffer, BLOCK_START + 0, 14)
 end
 
 function SerdesFunctions.WriteEVENT_RestartMatch(Value: nil): ()
 	-- Allocate BLOCK: 1 bytes
 	local BLOCK_START = Allocate(1)
-	buffer.writeu8(SendBuffer, BLOCK_START + 0, 14)
+	buffer.writeu8(SendBuffer, BLOCK_START + 0, 15)
 end
 
 function SerdesFunctions.ReadEVENT_MatchSnapshot(): ({ Status: ("Active" | "Won" | "Lost"), EndReason: ("None" | "VictoryWave50" | "OverflowCountdown" | "BossTimer"), Wave: number, MaxWaves: number, Chapter: number, UpcomingBossArchetype: ("None" | "Colossus" | "Blitz" | "Swarm" | "Disruptor"), UpcomingBossWave: number, BossTimerRemaining: number, BossTimerMax: number, DraftActive: boolean, DraftRemainingSeconds: number, DraftChoices: { ("C1_Trooper" | "C2_Marksman" | "C3_Collector" | "C4_Scatter" | "C5_Relay" | "C6_Coolant" | "R1_Gunner" | "R2_Viper" | "R3_Fixer" | "R4_Capacitor" | "R5_DroneOp" | "R6_Arc" | "E1_Siege" | "E2_Deadeye" | "E3_StimTech" | "E4_Orbital" | "E5_Thermite" | "E6_Impact" | "L1_Goliath" | "L2_Barrage" | "L3_Cipher" | "L4_Helios" | "L5_Caustic" | "L6_Zero") }, BountyTier: number, BountyActive: boolean, BountyCooldown: number, BountyTimerRemaining: number, MissionsCompletedMask: number, MissionTotalCount: number, AvatarClassId: ("Tactician" | "Breaker" | "Broker"), AvatarTileIndex: number, AvatarSkillCooldown: number, AvatarSkillCooldownMax: number, ElapsedSeconds: number, NextWaveCountdown: number, OverflowCountdown: number, Gold: number, Dice: number, DiceGeneratorProgress: number, DiceGenLevel: number, SummonOddsLevel: number, BaseDamageLevel: number, HighTierDamageLevel: number, AliveMobs: number, MobCap: number, BoardUnits: number, BoardUnitCap: number, SilencedTilesMask: number, SlowedTilesMask: number, TelegraphedTilesMask: number, Tiles: { { TileIndex: number, UnitId: ("C1_Trooper" | "C2_Marksman" | "C3_Collector" | "C4_Scatter" | "C5_Relay" | "C6_Coolant" | "R1_Gunner" | "R2_Viper" | "R3_Fixer" | "R4_Capacitor" | "R5_DroneOp" | "R6_Arc" | "E1_Siege" | "E2_Deadeye" | "E3_StimTech" | "E4_Orbital" | "E5_Thermite" | "E6_Impact" | "L1_Goliath" | "L2_Barrage" | "L3_Cipher" | "L4_Helios" | "L5_Caustic" | "L6_Zero"), Count: number, LeadEnergyRatio: number } }, TrackZones: { { Id: number, Kind: ("FrostPocket" | "BountyZone" | "ThermalBlanket" | "AcidFire" | "EmpFallout"), X: number, Z: number, Radius: number, Remaining: number } } })
@@ -826,7 +850,7 @@ end
 function SerdesFunctions.WriteEVENT_RequestProfileSync(Value: { DeviceBucket: ("Touch" | "Desktop" | "Gamepad") }): ()
 	-- Allocate BLOCK: 2 bytes
 	local BLOCK_START = Allocate(2)
-	buffer.writeu8(SendBuffer, BLOCK_START + 0, 17)
+	buffer.writeu8(SendBuffer, BLOCK_START + 0, 18)
 	if Value.DeviceBucket == "Touch" then
 		buffer.writeu8(SendBuffer, BLOCK_START + 1, 0)
 	elseif Value.DeviceBucket == "Desktop" then
@@ -841,7 +865,7 @@ end
 function SerdesFunctions.WriteEVENT_SavePlayerSettings(Value: { DeviceBucket: ("Touch" | "Desktop" | "Gamepad"), Settings: { Version: number, HudScale: ("Compact" | "Standard" | "Large"), DamageNumbers: ("All" | "CritsAndSkills" | "Off"), EnemyHealthBars: ("Always" | "DamagedOnly" | "BossesOnly" | "Off"), UnitBadges: ("NameAndStack" | "StackOnly" | "Off"), RangeRing: ("OnSelect" | "DragAndSelect" | "Off"), StackVisuals: ("Trio3D" | "SingleCompact"), GridContrast: ("Subtle" | "HighContrast"), CoopVfx: ("Full" | "Dimmed" | "Hidden"), BannerDensity: ("Full" | "Compact"), ColorblindMode: ("Off" | "Deuteranopia" | "Protanopia" | "Tritanopia"), ShapeBadges: boolean, HighContrastText: boolean, TextSize: ("Normal" | "Large"), ReducedMotion: boolean, VisualAudioCues: boolean, PerformancePreset: ("Quality" | "Balanced" | "BatterySaver" | "Custom"), VfxDensity: ("Full" | "Reduced" | "Minimal"), ShadowsAndPostFx: boolean, ShowFpsPing: boolean, MasterVolume: number, MasterMuted: boolean, MusicVolume: number, MusicMuted: boolean, CombatSfxVolume: number, CombatSfxMuted: boolean, UiSfxVolume: number, UiSfxMuted: boolean, AlertSfxVolume: number, AlertSfxMuted: boolean, SafeSellGuard: ("Off" | "LegendaryAndChampion" | "EpicPlus"), ConfirmLegendaryPeel: boolean, KeywordTooltips: ("Tap" | "Hold" | "Off"), MobileHaptics: ("On" | "BossAndMerge" | "Off"), DefaultDoubleSpeed: boolean, DragSnapAssist: ("Standard" | "Magnetic") } }): ()
 	-- Allocate BLOCK: 39 bytes
 	local BLOCK_START = Allocate(39)
-	buffer.writeu8(SendBuffer, BLOCK_START + 0, 18)
+	buffer.writeu8(SendBuffer, BLOCK_START + 0, 19)
 	if Value.DeviceBucket == "Touch" then
 		buffer.writeu8(SendBuffer, BLOCK_START + 1, 0)
 	elseif Value.DeviceBucket == "Desktop" then
@@ -1333,7 +1357,7 @@ end
 function SerdesFunctions.WriteEVENT_SetTelemetrySubscription(Value: { Subscribed: boolean, Window: ("CurrentWave" | "CurrentBoss" | "FullMatch"), Scope: ("Mine" | "Teammate" | "Combined") }): ()
 	-- Allocate BLOCK: 4 bytes
 	local BLOCK_START = Allocate(4)
-	buffer.writeu8(SendBuffer, BLOCK_START + 0, 21)
+	buffer.writeu8(SendBuffer, BLOCK_START + 0, 22)
 	if typeof(Value.Subscribed) ~= "boolean" then
 		error(`Expected Value.Subscribed to be of type boolean, got {type(Value.Subscribed)} instead.`)
 	end
@@ -1521,6 +1545,9 @@ if not RunService:IsRunning() then
 	LaunchFromPad = {
 		Fire = NOOP
 	},
+	LobbyTeleport = {
+		Fire = NOOP
+	},
 	ReturnToLobby = {
 		Fire = NOOP
 	},
@@ -1632,71 +1659,71 @@ Reliable.OnClientEvent:Connect(function(Buffer: buffer, Instances: {Instance})
 		-- Read BLOCK: 1 bytes
 		local BLOCK_START = Read(1)
 		local Index = buffer.readu8(RecieveBuffer, BLOCK_START + 0)
-		if Index == 2 then
+		if Index == 3 then
 			local Value: { Mode: ("Lobby" | "Match"), PadId: string, OriginX: number, OriginY: number, OriginZ: number, Message: string } = SerdesFunctions.ReadEVENT_SessionChanged()
-			if Events.Reliable[2] ~= nil then
+			if Events.Reliable[3] ~= nil then
 				SerdesEvent = "SessionChanged"
-				Events.Reliable[2](Value)
+				Events.Reliable[3](Value)
 			else
-				if #Queue.Reliable[2] > 256 then
+				if #Queue.Reliable[3] > 256 then
 					warn("[Blink]: Event queue of \"SessionChanged\" exceeded 256, did you forget to implement a listener?")
 				end
-				table.insert(Queue.Reliable[2], {Value} :: {any})
-			end
-		elseif Index == 15 then
-			local Value: { Status: ("Active" | "Won" | "Lost"), EndReason: ("None" | "VictoryWave50" | "OverflowCountdown" | "BossTimer"), Wave: number, MaxWaves: number, Chapter: number, UpcomingBossArchetype: ("None" | "Colossus" | "Blitz" | "Swarm" | "Disruptor"), UpcomingBossWave: number, BossTimerRemaining: number, BossTimerMax: number, DraftActive: boolean, DraftRemainingSeconds: number, DraftChoices: { ("C1_Trooper" | "C2_Marksman" | "C3_Collector" | "C4_Scatter" | "C5_Relay" | "C6_Coolant" | "R1_Gunner" | "R2_Viper" | "R3_Fixer" | "R4_Capacitor" | "R5_DroneOp" | "R6_Arc" | "E1_Siege" | "E2_Deadeye" | "E3_StimTech" | "E4_Orbital" | "E5_Thermite" | "E6_Impact" | "L1_Goliath" | "L2_Barrage" | "L3_Cipher" | "L4_Helios" | "L5_Caustic" | "L6_Zero") }, BountyTier: number, BountyActive: boolean, BountyCooldown: number, BountyTimerRemaining: number, MissionsCompletedMask: number, MissionTotalCount: number, AvatarClassId: ("Tactician" | "Breaker" | "Broker"), AvatarTileIndex: number, AvatarSkillCooldown: number, AvatarSkillCooldownMax: number, ElapsedSeconds: number, NextWaveCountdown: number, OverflowCountdown: number, Gold: number, Dice: number, DiceGeneratorProgress: number, DiceGenLevel: number, SummonOddsLevel: number, BaseDamageLevel: number, HighTierDamageLevel: number, AliveMobs: number, MobCap: number, BoardUnits: number, BoardUnitCap: number, SilencedTilesMask: number, SlowedTilesMask: number, TelegraphedTilesMask: number, Tiles: { { TileIndex: number, UnitId: ("C1_Trooper" | "C2_Marksman" | "C3_Collector" | "C4_Scatter" | "C5_Relay" | "C6_Coolant" | "R1_Gunner" | "R2_Viper" | "R3_Fixer" | "R4_Capacitor" | "R5_DroneOp" | "R6_Arc" | "E1_Siege" | "E2_Deadeye" | "E3_StimTech" | "E4_Orbital" | "E5_Thermite" | "E6_Impact" | "L1_Goliath" | "L2_Barrage" | "L3_Cipher" | "L4_Helios" | "L5_Caustic" | "L6_Zero"), Count: number, LeadEnergyRatio: number } }, TrackZones: { { Id: number, Kind: ("FrostPocket" | "BountyZone" | "ThermalBlanket" | "AcidFire" | "EmpFallout"), X: number, Z: number, Radius: number, Remaining: number } } } = SerdesFunctions.ReadEVENT_MatchSnapshot()
-			if Events.Reliable[15] ~= nil then
-				SerdesEvent = "MatchSnapshot"
-				Events.Reliable[15](Value)
-			else
-				if #Queue.Reliable[15] > 256 then
-					warn("[Blink]: Event queue of \"MatchSnapshot\" exceeded 256, did you forget to implement a listener?")
-				end
-				table.insert(Queue.Reliable[15], {Value} :: {any})
+				table.insert(Queue.Reliable[3], {Value} :: {any})
 			end
 		elseif Index == 16 then
-			local Value: { Enemies: { { Id: number, Archetype: ("MOB_Drone" | "MOB_Beetle" | "MOB_Skitter" | "MOB_Broodling" | "MOB_Pod" | "MOB_Aegis" | "MOB_Jammer" | "MOB_Bounty"), Distance: number, Speed: number, Hp: number, MaxHp: number, Shield: number, MaxShield: number, IsBoss: boolean, IsElite: boolean, TelegraphProgress: number, DebuffMask: number } } } = SerdesFunctions.ReadEVENT_EnemyFrame()
+			local Value: { Status: ("Active" | "Won" | "Lost"), EndReason: ("None" | "VictoryWave50" | "OverflowCountdown" | "BossTimer"), Wave: number, MaxWaves: number, Chapter: number, UpcomingBossArchetype: ("None" | "Colossus" | "Blitz" | "Swarm" | "Disruptor"), UpcomingBossWave: number, BossTimerRemaining: number, BossTimerMax: number, DraftActive: boolean, DraftRemainingSeconds: number, DraftChoices: { ("C1_Trooper" | "C2_Marksman" | "C3_Collector" | "C4_Scatter" | "C5_Relay" | "C6_Coolant" | "R1_Gunner" | "R2_Viper" | "R3_Fixer" | "R4_Capacitor" | "R5_DroneOp" | "R6_Arc" | "E1_Siege" | "E2_Deadeye" | "E3_StimTech" | "E4_Orbital" | "E5_Thermite" | "E6_Impact" | "L1_Goliath" | "L2_Barrage" | "L3_Cipher" | "L4_Helios" | "L5_Caustic" | "L6_Zero") }, BountyTier: number, BountyActive: boolean, BountyCooldown: number, BountyTimerRemaining: number, MissionsCompletedMask: number, MissionTotalCount: number, AvatarClassId: ("Tactician" | "Breaker" | "Broker"), AvatarTileIndex: number, AvatarSkillCooldown: number, AvatarSkillCooldownMax: number, ElapsedSeconds: number, NextWaveCountdown: number, OverflowCountdown: number, Gold: number, Dice: number, DiceGeneratorProgress: number, DiceGenLevel: number, SummonOddsLevel: number, BaseDamageLevel: number, HighTierDamageLevel: number, AliveMobs: number, MobCap: number, BoardUnits: number, BoardUnitCap: number, SilencedTilesMask: number, SlowedTilesMask: number, TelegraphedTilesMask: number, Tiles: { { TileIndex: number, UnitId: ("C1_Trooper" | "C2_Marksman" | "C3_Collector" | "C4_Scatter" | "C5_Relay" | "C6_Coolant" | "R1_Gunner" | "R2_Viper" | "R3_Fixer" | "R4_Capacitor" | "R5_DroneOp" | "R6_Arc" | "E1_Siege" | "E2_Deadeye" | "E3_StimTech" | "E4_Orbital" | "E5_Thermite" | "E6_Impact" | "L1_Goliath" | "L2_Barrage" | "L3_Cipher" | "L4_Helios" | "L5_Caustic" | "L6_Zero"), Count: number, LeadEnergyRatio: number } }, TrackZones: { { Id: number, Kind: ("FrostPocket" | "BountyZone" | "ThermalBlanket" | "AcidFire" | "EmpFallout"), X: number, Z: number, Radius: number, Remaining: number } } } = SerdesFunctions.ReadEVENT_MatchSnapshot()
 			if Events.Reliable[16] ~= nil then
-				SerdesEvent = "EnemyFrame"
+				SerdesEvent = "MatchSnapshot"
 				Events.Reliable[16](Value)
 			else
 				if #Queue.Reliable[16] > 256 then
-					warn("[Blink]: Event queue of \"EnemyFrame\" exceeded 256, did you forget to implement a listener?")
+					warn("[Blink]: Event queue of \"MatchSnapshot\" exceeded 256, did you forget to implement a listener?")
 				end
 				table.insert(Queue.Reliable[16], {Value} :: {any})
 			end
-		elseif Index == 19 then
-			local Value: { SchemaVersion: number, ProfileLevel: number, ProfileXp: number, NextLevelXp: number, LobbyGold: number, Gems: number, Scrolls: number, CharmDust: number, DoubleTickets: number, CoalitionPassOwned: boolean, HighestWave: number, TotalMatches: number, TotalWins: number, SelectedClassId: ("Tactician" | "Breaker" | "Broker") } = SerdesFunctions.ReadEVENT_ProfileSummary()
-			if Events.Reliable[19] ~= nil then
-				SerdesEvent = "ProfileSummary"
-				Events.Reliable[19](Value)
+		elseif Index == 17 then
+			local Value: { Enemies: { { Id: number, Archetype: ("MOB_Drone" | "MOB_Beetle" | "MOB_Skitter" | "MOB_Broodling" | "MOB_Pod" | "MOB_Aegis" | "MOB_Jammer" | "MOB_Bounty"), Distance: number, Speed: number, Hp: number, MaxHp: number, Shield: number, MaxShield: number, IsBoss: boolean, IsElite: boolean, TelegraphProgress: number, DebuffMask: number } } } = SerdesFunctions.ReadEVENT_EnemyFrame()
+			if Events.Reliable[17] ~= nil then
+				SerdesEvent = "EnemyFrame"
+				Events.Reliable[17](Value)
 			else
-				if #Queue.Reliable[19] > 256 then
-					warn("[Blink]: Event queue of \"ProfileSummary\" exceeded 256, did you forget to implement a listener?")
+				if #Queue.Reliable[17] > 256 then
+					warn("[Blink]: Event queue of \"EnemyFrame\" exceeded 256, did you forget to implement a listener?")
 				end
-				table.insert(Queue.Reliable[19], {Value} :: {any})
+				table.insert(Queue.Reliable[17], {Value} :: {any})
 			end
 		elseif Index == 20 then
-			local Value: { DeviceBucket: ("Touch" | "Desktop" | "Gamepad"), Settings: { Version: number, HudScale: ("Compact" | "Standard" | "Large"), DamageNumbers: ("All" | "CritsAndSkills" | "Off"), EnemyHealthBars: ("Always" | "DamagedOnly" | "BossesOnly" | "Off"), UnitBadges: ("NameAndStack" | "StackOnly" | "Off"), RangeRing: ("OnSelect" | "DragAndSelect" | "Off"), StackVisuals: ("Trio3D" | "SingleCompact"), GridContrast: ("Subtle" | "HighContrast"), CoopVfx: ("Full" | "Dimmed" | "Hidden"), BannerDensity: ("Full" | "Compact"), ColorblindMode: ("Off" | "Deuteranopia" | "Protanopia" | "Tritanopia"), ShapeBadges: boolean, HighContrastText: boolean, TextSize: ("Normal" | "Large"), ReducedMotion: boolean, VisualAudioCues: boolean, PerformancePreset: ("Quality" | "Balanced" | "BatterySaver" | "Custom"), VfxDensity: ("Full" | "Reduced" | "Minimal"), ShadowsAndPostFx: boolean, ShowFpsPing: boolean, MasterVolume: number, MasterMuted: boolean, MusicVolume: number, MusicMuted: boolean, CombatSfxVolume: number, CombatSfxMuted: boolean, UiSfxVolume: number, UiSfxMuted: boolean, AlertSfxVolume: number, AlertSfxMuted: boolean, SafeSellGuard: ("Off" | "LegendaryAndChampion" | "EpicPlus"), ConfirmLegendaryPeel: boolean, KeywordTooltips: ("Tap" | "Hold" | "Off"), MobileHaptics: ("On" | "BossAndMerge" | "Off"), DefaultDoubleSpeed: boolean, DragSnapAssist: ("Standard" | "Magnetic") } } = SerdesFunctions.ReadEVENT_PlayerSettingsSync()
+			local Value: { SchemaVersion: number, ProfileLevel: number, ProfileXp: number, NextLevelXp: number, LobbyGold: number, Gems: number, Scrolls: number, CharmDust: number, DoubleTickets: number, CoalitionPassOwned: boolean, HighestWave: number, TotalMatches: number, TotalWins: number, SelectedClassId: ("Tactician" | "Breaker" | "Broker") } = SerdesFunctions.ReadEVENT_ProfileSummary()
 			if Events.Reliable[20] ~= nil then
-				SerdesEvent = "PlayerSettingsSync"
+				SerdesEvent = "ProfileSummary"
 				Events.Reliable[20](Value)
 			else
 				if #Queue.Reliable[20] > 256 then
-					warn("[Blink]: Event queue of \"PlayerSettingsSync\" exceeded 256, did you forget to implement a listener?")
+					warn("[Blink]: Event queue of \"ProfileSummary\" exceeded 256, did you forget to implement a listener?")
 				end
 				table.insert(Queue.Reliable[20], {Value} :: {any})
 			end
-		elseif Index == 22 then
-			local Value: { Window: ("CurrentWave" | "CurrentBoss" | "FullMatch"), Scope: ("Mine" | "Teammate" | "Combined"), ElapsedSeconds: number, TotalDamage: number, Entries: { { SourceId: ("C1_Trooper" | "C2_Marksman" | "C3_Collector" | "C4_Scatter" | "C5_Relay" | "C6_Coolant" | "R1_Gunner" | "R2_Viper" | "R3_Fixer" | "R4_Capacitor" | "R5_DroneOp" | "R6_Arc" | "E1_Siege" | "E2_Deadeye" | "E3_StimTech" | "E4_Orbital" | "E5_Thermite" | "E6_Impact" | "L1_Goliath" | "L2_Barrage" | "L3_Cipher" | "L4_Helios" | "L5_Caustic" | "L6_Zero" | "Avatar_Tactician" | "Avatar_Breaker" | "Avatar_Broker"), TotalDamage: number, Dps: number, DamageSharePct: number, BossDamage: number, ShieldDamage: number, DebuffHits: number, DebuffUptimeSeconds: number, EnergyGranted: number, AuraUptimeSeconds: number, GoldGenerated: number, DiceGenerated: number, Kills: number, SkillCasts: number } } } = SerdesFunctions.ReadEVENT_TelemetrySnapshot()
-			if Events.Reliable[22] ~= nil then
-				SerdesEvent = "TelemetrySnapshot"
-				Events.Reliable[22](Value)
+		elseif Index == 21 then
+			local Value: { DeviceBucket: ("Touch" | "Desktop" | "Gamepad"), Settings: { Version: number, HudScale: ("Compact" | "Standard" | "Large"), DamageNumbers: ("All" | "CritsAndSkills" | "Off"), EnemyHealthBars: ("Always" | "DamagedOnly" | "BossesOnly" | "Off"), UnitBadges: ("NameAndStack" | "StackOnly" | "Off"), RangeRing: ("OnSelect" | "DragAndSelect" | "Off"), StackVisuals: ("Trio3D" | "SingleCompact"), GridContrast: ("Subtle" | "HighContrast"), CoopVfx: ("Full" | "Dimmed" | "Hidden"), BannerDensity: ("Full" | "Compact"), ColorblindMode: ("Off" | "Deuteranopia" | "Protanopia" | "Tritanopia"), ShapeBadges: boolean, HighContrastText: boolean, TextSize: ("Normal" | "Large"), ReducedMotion: boolean, VisualAudioCues: boolean, PerformancePreset: ("Quality" | "Balanced" | "BatterySaver" | "Custom"), VfxDensity: ("Full" | "Reduced" | "Minimal"), ShadowsAndPostFx: boolean, ShowFpsPing: boolean, MasterVolume: number, MasterMuted: boolean, MusicVolume: number, MusicMuted: boolean, CombatSfxVolume: number, CombatSfxMuted: boolean, UiSfxVolume: number, UiSfxMuted: boolean, AlertSfxVolume: number, AlertSfxMuted: boolean, SafeSellGuard: ("Off" | "LegendaryAndChampion" | "EpicPlus"), ConfirmLegendaryPeel: boolean, KeywordTooltips: ("Tap" | "Hold" | "Off"), MobileHaptics: ("On" | "BossAndMerge" | "Off"), DefaultDoubleSpeed: boolean, DragSnapAssist: ("Standard" | "Magnetic") } } = SerdesFunctions.ReadEVENT_PlayerSettingsSync()
+			if Events.Reliable[21] ~= nil then
+				SerdesEvent = "PlayerSettingsSync"
+				Events.Reliable[21](Value)
 			else
-				if #Queue.Reliable[22] > 256 then
+				if #Queue.Reliable[21] > 256 then
+					warn("[Blink]: Event queue of \"PlayerSettingsSync\" exceeded 256, did you forget to implement a listener?")
+				end
+				table.insert(Queue.Reliable[21], {Value} :: {any})
+			end
+		elseif Index == 23 then
+			local Value: { Window: ("CurrentWave" | "CurrentBoss" | "FullMatch"), Scope: ("Mine" | "Teammate" | "Combined"), ElapsedSeconds: number, TotalDamage: number, Entries: { { SourceId: ("C1_Trooper" | "C2_Marksman" | "C3_Collector" | "C4_Scatter" | "C5_Relay" | "C6_Coolant" | "R1_Gunner" | "R2_Viper" | "R3_Fixer" | "R4_Capacitor" | "R5_DroneOp" | "R6_Arc" | "E1_Siege" | "E2_Deadeye" | "E3_StimTech" | "E4_Orbital" | "E5_Thermite" | "E6_Impact" | "L1_Goliath" | "L2_Barrage" | "L3_Cipher" | "L4_Helios" | "L5_Caustic" | "L6_Zero" | "Avatar_Tactician" | "Avatar_Breaker" | "Avatar_Broker"), TotalDamage: number, Dps: number, DamageSharePct: number, BossDamage: number, ShieldDamage: number, DebuffHits: number, DebuffUptimeSeconds: number, EnergyGranted: number, AuraUptimeSeconds: number, GoldGenerated: number, DiceGenerated: number, Kills: number, SkillCasts: number } } } = SerdesFunctions.ReadEVENT_TelemetrySnapshot()
+			if Events.Reliable[23] ~= nil then
+				SerdesEvent = "TelemetrySnapshot"
+				Events.Reliable[23](Value)
+			else
+				if #Queue.Reliable[23] > 256 then
 					warn("[Blink]: Event queue of \"TelemetrySnapshot\" exceeded 256, did you forget to implement a listener?")
 				end
-				table.insert(Queue.Reliable[22], {Value} :: {any})
+				table.insert(Queue.Reliable[23], {Value} :: {any})
 			end
 		end
 	end
@@ -1735,6 +1762,11 @@ local Returns = table.freeze({
 			SerdesFunctions.WriteEVENT_LaunchFromPad(Value)
 		end
 	},
+	LobbyTeleport = {
+		Fire = function(Value: { Kind: ("Pad" | "Mode" | "Station"), TargetId: string }): ()
+			SerdesFunctions.WriteEVENT_LobbyTeleport(Value)
+		end
+	},
 	ReturnToLobby = {
 		Fire = function(Value: nil): ()
 			SerdesFunctions.WriteEVENT_ReturnToLobby(Value)
@@ -1742,14 +1774,14 @@ local Returns = table.freeze({
 	},
 	SessionChanged = {
 		On = function(Listener: (Value: { Mode: ("Lobby" | "Match"), PadId: string, OriginX: number, OriginY: number, OriginZ: number, Message: string }) -> ()): () -> ()
-			Events.Reliable[2] = Listener
-			for Index, Arguments in Queue.Reliable[2] do
+			Events.Reliable[3] = Listener
+			for Index, Arguments in Queue.Reliable[3] do
 				Listener(table.unpack(Arguments))
 			end
-			Queue.Reliable[2] = {}
+			Queue.Reliable[3] = {}
 			return function (): ()
-				if Events.Reliable[2] == Listener then
-					Events.Reliable[2] = nil
+				if Events.Reliable[3] == Listener then
+					Events.Reliable[3] = nil
 				end
 			end
 		end
@@ -1816,20 +1848,6 @@ local Returns = table.freeze({
 	},
 	MatchSnapshot = {
 		On = function(Listener: (Value: { Status: ("Active" | "Won" | "Lost"), EndReason: ("None" | "VictoryWave50" | "OverflowCountdown" | "BossTimer"), Wave: number, MaxWaves: number, Chapter: number, UpcomingBossArchetype: ("None" | "Colossus" | "Blitz" | "Swarm" | "Disruptor"), UpcomingBossWave: number, BossTimerRemaining: number, BossTimerMax: number, DraftActive: boolean, DraftRemainingSeconds: number, DraftChoices: { ("C1_Trooper" | "C2_Marksman" | "C3_Collector" | "C4_Scatter" | "C5_Relay" | "C6_Coolant" | "R1_Gunner" | "R2_Viper" | "R3_Fixer" | "R4_Capacitor" | "R5_DroneOp" | "R6_Arc" | "E1_Siege" | "E2_Deadeye" | "E3_StimTech" | "E4_Orbital" | "E5_Thermite" | "E6_Impact" | "L1_Goliath" | "L2_Barrage" | "L3_Cipher" | "L4_Helios" | "L5_Caustic" | "L6_Zero") }, BountyTier: number, BountyActive: boolean, BountyCooldown: number, BountyTimerRemaining: number, MissionsCompletedMask: number, MissionTotalCount: number, AvatarClassId: ("Tactician" | "Breaker" | "Broker"), AvatarTileIndex: number, AvatarSkillCooldown: number, AvatarSkillCooldownMax: number, ElapsedSeconds: number, NextWaveCountdown: number, OverflowCountdown: number, Gold: number, Dice: number, DiceGeneratorProgress: number, DiceGenLevel: number, SummonOddsLevel: number, BaseDamageLevel: number, HighTierDamageLevel: number, AliveMobs: number, MobCap: number, BoardUnits: number, BoardUnitCap: number, SilencedTilesMask: number, SlowedTilesMask: number, TelegraphedTilesMask: number, Tiles: { { TileIndex: number, UnitId: ("C1_Trooper" | "C2_Marksman" | "C3_Collector" | "C4_Scatter" | "C5_Relay" | "C6_Coolant" | "R1_Gunner" | "R2_Viper" | "R3_Fixer" | "R4_Capacitor" | "R5_DroneOp" | "R6_Arc" | "E1_Siege" | "E2_Deadeye" | "E3_StimTech" | "E4_Orbital" | "E5_Thermite" | "E6_Impact" | "L1_Goliath" | "L2_Barrage" | "L3_Cipher" | "L4_Helios" | "L5_Caustic" | "L6_Zero"), Count: number, LeadEnergyRatio: number } }, TrackZones: { { Id: number, Kind: ("FrostPocket" | "BountyZone" | "ThermalBlanket" | "AcidFire" | "EmpFallout"), X: number, Z: number, Radius: number, Remaining: number } } }) -> ()): () -> ()
-			Events.Reliable[15] = Listener
-			for Index, Arguments in Queue.Reliable[15] do
-				Listener(table.unpack(Arguments))
-			end
-			Queue.Reliable[15] = {}
-			return function (): ()
-				if Events.Reliable[15] == Listener then
-					Events.Reliable[15] = nil
-				end
-			end
-		end
-	},
-	EnemyFrame = {
-		On = function(Listener: (Value: { Enemies: { { Id: number, Archetype: ("MOB_Drone" | "MOB_Beetle" | "MOB_Skitter" | "MOB_Broodling" | "MOB_Pod" | "MOB_Aegis" | "MOB_Jammer" | "MOB_Bounty"), Distance: number, Speed: number, Hp: number, MaxHp: number, Shield: number, MaxShield: number, IsBoss: boolean, IsElite: boolean, TelegraphProgress: number, DebuffMask: number } } }) -> ()): () -> ()
 			Events.Reliable[16] = Listener
 			for Index, Arguments in Queue.Reliable[16] do
 				Listener(table.unpack(Arguments))
@@ -1838,6 +1856,20 @@ local Returns = table.freeze({
 			return function (): ()
 				if Events.Reliable[16] == Listener then
 					Events.Reliable[16] = nil
+				end
+			end
+		end
+	},
+	EnemyFrame = {
+		On = function(Listener: (Value: { Enemies: { { Id: number, Archetype: ("MOB_Drone" | "MOB_Beetle" | "MOB_Skitter" | "MOB_Broodling" | "MOB_Pod" | "MOB_Aegis" | "MOB_Jammer" | "MOB_Bounty"), Distance: number, Speed: number, Hp: number, MaxHp: number, Shield: number, MaxShield: number, IsBoss: boolean, IsElite: boolean, TelegraphProgress: number, DebuffMask: number } } }) -> ()): () -> ()
+			Events.Reliable[17] = Listener
+			for Index, Arguments in Queue.Reliable[17] do
+				Listener(table.unpack(Arguments))
+			end
+			Queue.Reliable[17] = {}
+			return function (): ()
+				if Events.Reliable[17] == Listener then
+					Events.Reliable[17] = nil
 				end
 			end
 		end
@@ -1864,20 +1896,6 @@ local Returns = table.freeze({
 	},
 	ProfileSummary = {
 		On = function(Listener: (Value: { SchemaVersion: number, ProfileLevel: number, ProfileXp: number, NextLevelXp: number, LobbyGold: number, Gems: number, Scrolls: number, CharmDust: number, DoubleTickets: number, CoalitionPassOwned: boolean, HighestWave: number, TotalMatches: number, TotalWins: number, SelectedClassId: ("Tactician" | "Breaker" | "Broker") }) -> ()): () -> ()
-			Events.Reliable[19] = Listener
-			for Index, Arguments in Queue.Reliable[19] do
-				Listener(table.unpack(Arguments))
-			end
-			Queue.Reliable[19] = {}
-			return function (): ()
-				if Events.Reliable[19] == Listener then
-					Events.Reliable[19] = nil
-				end
-			end
-		end
-	},
-	PlayerSettingsSync = {
-		On = function(Listener: (Value: { DeviceBucket: ("Touch" | "Desktop" | "Gamepad"), Settings: { Version: number, HudScale: ("Compact" | "Standard" | "Large"), DamageNumbers: ("All" | "CritsAndSkills" | "Off"), EnemyHealthBars: ("Always" | "DamagedOnly" | "BossesOnly" | "Off"), UnitBadges: ("NameAndStack" | "StackOnly" | "Off"), RangeRing: ("OnSelect" | "DragAndSelect" | "Off"), StackVisuals: ("Trio3D" | "SingleCompact"), GridContrast: ("Subtle" | "HighContrast"), CoopVfx: ("Full" | "Dimmed" | "Hidden"), BannerDensity: ("Full" | "Compact"), ColorblindMode: ("Off" | "Deuteranopia" | "Protanopia" | "Tritanopia"), ShapeBadges: boolean, HighContrastText: boolean, TextSize: ("Normal" | "Large"), ReducedMotion: boolean, VisualAudioCues: boolean, PerformancePreset: ("Quality" | "Balanced" | "BatterySaver" | "Custom"), VfxDensity: ("Full" | "Reduced" | "Minimal"), ShadowsAndPostFx: boolean, ShowFpsPing: boolean, MasterVolume: number, MasterMuted: boolean, MusicVolume: number, MusicMuted: boolean, CombatSfxVolume: number, CombatSfxMuted: boolean, UiSfxVolume: number, UiSfxMuted: boolean, AlertSfxVolume: number, AlertSfxMuted: boolean, SafeSellGuard: ("Off" | "LegendaryAndChampion" | "EpicPlus"), ConfirmLegendaryPeel: boolean, KeywordTooltips: ("Tap" | "Hold" | "Off"), MobileHaptics: ("On" | "BossAndMerge" | "Off"), DefaultDoubleSpeed: boolean, DragSnapAssist: ("Standard" | "Magnetic") } }) -> ()): () -> ()
 			Events.Reliable[20] = Listener
 			for Index, Arguments in Queue.Reliable[20] do
 				Listener(table.unpack(Arguments))
@@ -1890,6 +1908,20 @@ local Returns = table.freeze({
 			end
 		end
 	},
+	PlayerSettingsSync = {
+		On = function(Listener: (Value: { DeviceBucket: ("Touch" | "Desktop" | "Gamepad"), Settings: { Version: number, HudScale: ("Compact" | "Standard" | "Large"), DamageNumbers: ("All" | "CritsAndSkills" | "Off"), EnemyHealthBars: ("Always" | "DamagedOnly" | "BossesOnly" | "Off"), UnitBadges: ("NameAndStack" | "StackOnly" | "Off"), RangeRing: ("OnSelect" | "DragAndSelect" | "Off"), StackVisuals: ("Trio3D" | "SingleCompact"), GridContrast: ("Subtle" | "HighContrast"), CoopVfx: ("Full" | "Dimmed" | "Hidden"), BannerDensity: ("Full" | "Compact"), ColorblindMode: ("Off" | "Deuteranopia" | "Protanopia" | "Tritanopia"), ShapeBadges: boolean, HighContrastText: boolean, TextSize: ("Normal" | "Large"), ReducedMotion: boolean, VisualAudioCues: boolean, PerformancePreset: ("Quality" | "Balanced" | "BatterySaver" | "Custom"), VfxDensity: ("Full" | "Reduced" | "Minimal"), ShadowsAndPostFx: boolean, ShowFpsPing: boolean, MasterVolume: number, MasterMuted: boolean, MusicVolume: number, MusicMuted: boolean, CombatSfxVolume: number, CombatSfxMuted: boolean, UiSfxVolume: number, UiSfxMuted: boolean, AlertSfxVolume: number, AlertSfxMuted: boolean, SafeSellGuard: ("Off" | "LegendaryAndChampion" | "EpicPlus"), ConfirmLegendaryPeel: boolean, KeywordTooltips: ("Tap" | "Hold" | "Off"), MobileHaptics: ("On" | "BossAndMerge" | "Off"), DefaultDoubleSpeed: boolean, DragSnapAssist: ("Standard" | "Magnetic") } }) -> ()): () -> ()
+			Events.Reliable[21] = Listener
+			for Index, Arguments in Queue.Reliable[21] do
+				Listener(table.unpack(Arguments))
+			end
+			Queue.Reliable[21] = {}
+			return function (): ()
+				if Events.Reliable[21] == Listener then
+					Events.Reliable[21] = nil
+				end
+			end
+		end
+	},
 	SetTelemetrySubscription = {
 		Fire = function(Value: { Subscribed: boolean, Window: ("CurrentWave" | "CurrentBoss" | "FullMatch"), Scope: ("Mine" | "Teammate" | "Combined") }): ()
 			SerdesFunctions.WriteEVENT_SetTelemetrySubscription(Value)
@@ -1897,14 +1929,14 @@ local Returns = table.freeze({
 	},
 	TelemetrySnapshot = {
 		On = function(Listener: (Value: { Window: ("CurrentWave" | "CurrentBoss" | "FullMatch"), Scope: ("Mine" | "Teammate" | "Combined"), ElapsedSeconds: number, TotalDamage: number, Entries: { { SourceId: ("C1_Trooper" | "C2_Marksman" | "C3_Collector" | "C4_Scatter" | "C5_Relay" | "C6_Coolant" | "R1_Gunner" | "R2_Viper" | "R3_Fixer" | "R4_Capacitor" | "R5_DroneOp" | "R6_Arc" | "E1_Siege" | "E2_Deadeye" | "E3_StimTech" | "E4_Orbital" | "E5_Thermite" | "E6_Impact" | "L1_Goliath" | "L2_Barrage" | "L3_Cipher" | "L4_Helios" | "L5_Caustic" | "L6_Zero" | "Avatar_Tactician" | "Avatar_Breaker" | "Avatar_Broker"), TotalDamage: number, Dps: number, DamageSharePct: number, BossDamage: number, ShieldDamage: number, DebuffHits: number, DebuffUptimeSeconds: number, EnergyGranted: number, AuraUptimeSeconds: number, GoldGenerated: number, DiceGenerated: number, Kills: number, SkillCasts: number } } }) -> ()): () -> ()
-			Events.Reliable[22] = Listener
-			for Index, Arguments in Queue.Reliable[22] do
+			Events.Reliable[23] = Listener
+			for Index, Arguments in Queue.Reliable[23] do
 				Listener(table.unpack(Arguments))
 			end
-			Queue.Reliable[22] = {}
+			Queue.Reliable[23] = {}
 			return function (): ()
-				if Events.Reliable[22] == Listener then
-					Events.Reliable[22] = nil
+				if Events.Reliable[23] == Listener then
+					Events.Reliable[23] = nil
 				end
 			end
 		end

@@ -86,6 +86,47 @@ function LobbyWorldSelection.arrivalFrame(spawn: SpawnLocation, clearance: numbe
 	return spawn.CFrame + spawn.CFrame.UpVector * (spawn.Size.Y / 2 + clearance)
 end
 
+function LobbyWorldSelection.padArrivalFrame(pad: BasePart, clearance: number): CFrame
+	local halfY = pad.Size.Y * 0.5
+	local localY = math.clamp(clearance - halfY, -halfY + 0.25, halfY - 0.25)
+	return pad.CFrame + pad.CFrame.UpVector * localY
+end
+
+function LobbyWorldSelection.stationArrivalFrame(
+	anchorPart: BasePart,
+	clearance: number,
+	standOffset: number?,
+	floorY: number?
+): CFrame
+	-- Every StationInteract_<id> anchor's LookVector points INTO the station module,
+	-- so -flatLook points outward onto the open deck.
+	-- Express the world offset in the anchor's orthonormal basis so both Roblox and Lune work
+	-- without referencing Roblox globals.
+	local frame = anchorPart.CFrame
+	local look = frame.LookVector
+	local up = frame.UpVector
+	local right = frame.RightVector
+	local pos = frame.Position
+	local flatX = look.X
+	local flatZ = look.Z
+	local flatMag = math.sqrt(flatX * flatX + flatZ * flatZ)
+	if flatMag > 1e-4 then
+		flatX /= flatMag
+		flatZ /= flatMag
+	else
+		flatX = 0
+		flatZ = -1
+	end
+	local offset = if standOffset ~= nil then standOffset else 3.0
+	local deltaX = -flatX * offset
+	local deltaZ = -flatZ * offset
+	local deltaY = if floorY ~= nil then (floorY + clearance) - pos.Y else 0
+	local shift = right * (deltaX * right.X + deltaY * right.Y + deltaZ * right.Z)
+		+ up * (deltaX * up.X + deltaY * up.Y + deltaZ * up.Z)
+		+ look * (deltaX * look.X + deltaY * look.Y + deltaZ * look.Z)
+	return frame + shift
+end
+
 export type Anchors = {
 	spawn: SpawnLocation,
 	pads: { [string]: BasePart },

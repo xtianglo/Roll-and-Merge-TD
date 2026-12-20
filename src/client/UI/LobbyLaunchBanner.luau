@@ -14,6 +14,7 @@ type LaunchPadSpec = LobbyInteractionCatalog.LaunchPadSpec
 export type LobbyLaunchBannerProps = {
 	interactionState: () -> LobbyInteractionView,
 	onTriggerLaunch: (string) -> (),
+	onDismissLaunchPad: () -> (),
 }
 
 local create = Vide.create
@@ -53,7 +54,7 @@ local function LobbyLaunchBanner(props: LobbyLaunchBannerProps): Frame
 		BorderSizePixel = 0,
 
 		create("UISizeConstraint")({
-			MaxSize = Vector2.new(540, 84),
+			MaxSize = Vector2.new(600, 84),
 		}),
 
 		create("UICorner")({
@@ -85,7 +86,7 @@ local function LobbyLaunchBanner(props: LobbyLaunchBannerProps): Frame
 		create("Frame")({
 			Name = "InfoColumn",
 			LayoutOrder = 1,
-			Size = UDim2.new(1, -148, 1, 0),
+			Size = UDim2.new(1, -(132 + MIN_TOUCH_PX + Theme.Spacing.Sm * 2), 1, 0),
 			BackgroundTransparency = 1,
 
 			create("UIFlexItem")({
@@ -163,12 +164,48 @@ local function LobbyLaunchBanner(props: LobbyLaunchBannerProps): Frame
 				end
 			end,
 
+			create("UIFlexItem")({
+				FlexMode = Enum.UIFlexMode.None,
+			}),
+
 			create("UISizeConstraint")({
 				MinSize = Vector2.new(MIN_TOUCH_PX, MIN_TOUCH_PX),
 			}),
 
 			create("UICorner")({
 				CornerRadius = Theme.Radii.Small,
+			}),
+		}),
+
+		create("TextButton")({
+			Name = "CloseButton",
+			LayoutOrder = 3,
+			Size = UDim2.fromOffset(MIN_TOUCH_PX, MIN_TOUCH_PX),
+			BackgroundColor3 = Theme.Colors.Surface,
+			BorderSizePixel = 0,
+			Active = true,
+			AutoButtonColor = true,
+			Font = Theme.Typography.HeadingFont,
+			TextSize = Theme.Typography.BodySize,
+			TextColor3 = Theme.Colors.TextPrimary,
+			Text = "X",
+			Activated = props.onDismissLaunchPad,
+
+			create("UIFlexItem")({
+				FlexMode = Enum.UIFlexMode.None,
+			}),
+
+			create("UISizeConstraint")({
+				MinSize = Vector2.new(MIN_TOUCH_PX, MIN_TOUCH_PX),
+			}),
+
+			create("UICorner")({
+				CornerRadius = Theme.Radii.Small,
+			}),
+
+			create("UIStroke")({
+				Color = Theme.Colors.Border,
+				Thickness = 1,
 			}),
 		}),
 	})

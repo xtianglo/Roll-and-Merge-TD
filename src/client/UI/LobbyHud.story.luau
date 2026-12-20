@@ -37,6 +37,7 @@ return {
 			settings = Vide.source(HudHelpers.createMockSettings()),
 			onToggleStation = function() end,
 			onCloseStation = function() end,
+			onDismissLaunchPad = function() end,
 			onStationAction = function() end,
 			onTriggerLaunch = function() end,
 		})
