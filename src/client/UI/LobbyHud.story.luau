@@ -11,6 +11,7 @@ return {
 	controls = {
 		activeStation = "command_tablet",
 		activePad = "mothership_breach_main",
+		viewportScale = 1,
 	},
 	story = function(props: { controls: { [string]: any } })
 		local stateDerived = Vide.derive(function(): LobbyInteractionCatalog.LobbyInteractionView
@@ -25,11 +26,14 @@ return {
 			end
 			return view
 		end)
-		local scaleSource = Vide.source(1)
+		local scaleDerived = Vide.derive(function(): number
+			local raw = HudHelpers.readControl(props.controls.viewportScale, 1)
+			return if type(raw) == "number" then raw else 1
+		end)
 
 		return LobbyHud({
 			interactionState = stateDerived,
-			viewportScale = scaleSource,
+			viewportScale = scaleDerived,
 			settings = Vide.source(HudHelpers.createMockSettings()),
 			onToggleStation = function() end,
 			onCloseStation = function() end,

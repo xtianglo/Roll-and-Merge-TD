@@ -4,6 +4,7 @@
 
 local Vide = require("@game/ReplicatedStorage/Packages/Vide")
 local Theme = require("@game/ReplicatedStorage/Shared/Devkit/Theme")
+local HudViewportLayout = require("@game/ReplicatedStorage/Shared/Modules/HudViewportLayout")
 local LobbyInteractionCatalog =
 	require("@game/ReplicatedStorage/Shared/Modules/LobbyInteractionCatalog")
 local PlayerSettings = require("@game/ReplicatedStorage/Shared/Modules/PlayerSettings")
@@ -44,107 +45,122 @@ local function LobbyHud(props: LobbyHudProps): Frame
 		return props.interactionState().activeStationId
 	end
 
+	local function safeScale(): number
+		return HudViewportLayout.sanitizeScale(props.viewportScale())
+	end
+
+	local function compensatedSize(): UDim2
+		local comp = HudViewportLayout.computeCompensatedSize(safeScale())
+		return UDim2.fromScale(comp.scaleX, comp.scaleY)
+	end
+
 	return create("Frame")({
 		Name = "LobbyHudRoot",
 		Size = UDim2.fromScale(1, 1),
 		BackgroundTransparency = 1,
 
-		create("UIScale")({
-			Scale = props.viewportScale,
-		}),
-
-		create("TextButton")({
-			Name = "LobbyGuideButton",
-			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.new(1, -Theme.Spacing.Sm, 0, Theme.Spacing.Sm),
-			Size = UDim2.fromOffset(92, Theme.Touch.MinTargetPx),
-			BackgroundColor3 = Theme.Colors.Surface,
-			BackgroundTransparency = 0.08,
-			BorderSizePixel = 0,
-			Active = true,
-			AutoButtonColor = true,
-			Font = Theme.Typography.HeadingFont,
-			TextSize = Theme.Typography.BodySize,
-			TextColor3 = Theme.Colors.Accent,
-			Text = "GUIDE",
-			Activated = function()
-				manualOpen(not manualOpen())
-			end,
-
-			create("UICorner")({
-				CornerRadius = Theme.Radii.Small,
-			}),
-
-			create("UIStroke")({
-				Color = Theme.Colors.Accent,
-				Thickness = 1,
-			}),
-		}),
-
 		create("Frame")({
-			Name = "BottomDock",
-			AnchorPoint = Vector2.new(0.5, 1),
-			Position = UDim2.new(0.5, 0, 1, -Theme.Spacing.Sm),
-			Size = UDim2.fromScale(0.96, 0),
-			AutomaticSize = Enum.AutomaticSize.Y,
+			Name = "ScaledContent",
+			Size = compensatedSize,
 			BackgroundTransparency = 1,
 
-			create("UISizeConstraint")({
-				MaxSize = Vector2.new(760, 460),
+			create("UIScale")({
+				Scale = safeScale,
 			}),
 
-			create("UIListLayout")({
-				FillDirection = Enum.FillDirection.Vertical,
-				HorizontalAlignment = Enum.HorizontalAlignment.Center,
-				VerticalAlignment = Enum.VerticalAlignment.Bottom,
-				Padding = UDim.new(0, Theme.Spacing.Sm),
-				SortOrder = Enum.SortOrder.LayoutOrder,
+			create("TextButton")({
+				Name = "LobbyGuideButton",
+				AnchorPoint = Vector2.new(1, 0),
+				Position = UDim2.new(1, -Theme.Spacing.Sm, 0, Theme.Spacing.Sm),
+				Size = UDim2.fromOffset(92, Theme.Touch.MinTargetPx),
+				BackgroundColor3 = Theme.Colors.Surface,
+				BackgroundTransparency = 0.08,
+				BorderSizePixel = 0,
+				Active = true,
+				AutoButtonColor = true,
+				Font = Theme.Typography.HeadingFont,
+				TextSize = Theme.Typography.BodySize,
+				TextColor3 = Theme.Colors.Accent,
+				Text = "GUIDE",
+				Activated = function()
+					manualOpen(not manualOpen())
+				end,
+
+				create("UICorner")({
+					CornerRadius = Theme.Radii.Small,
+				}),
+
+				create("UIStroke")({
+					Color = Theme.Colors.Accent,
+					Thickness = 1,
+				}),
 			}),
 
-			LobbyStationPanel({
-				interactionState = props.interactionState,
-				onCloseStation = props.onCloseStation,
-				onStationAction = props.onStationAction,
+			create("Frame")({
+				Name = "BottomDock",
+				AnchorPoint = Vector2.new(0.5, 1),
+				Position = UDim2.new(0.5, 0, 1, -Theme.Spacing.Sm),
+				Size = UDim2.fromScale(0.96, 0),
+				AutomaticSize = Enum.AutomaticSize.Y,
+				BackgroundTransparency = 1,
+
+				create("UISizeConstraint")({
+					MaxSize = Vector2.new(760, 460),
+				}),
+
+				create("UIListLayout")({
+					FillDirection = Enum.FillDirection.Vertical,
+					HorizontalAlignment = Enum.HorizontalAlignment.Center,
+					VerticalAlignment = Enum.VerticalAlignment.Bottom,
+					Padding = UDim.new(0, Theme.Spacing.Sm),
+					SortOrder = Enum.SortOrder.LayoutOrder,
+				}),
+
+				LobbyStationPanel({
+					interactionState = props.interactionState,
+					onCloseStation = props.onCloseStation,
+					onStationAction = props.onStationAction,
+				}),
+
+				LobbyLaunchBanner({
+					interactionState = props.interactionState,
+					onTriggerLaunch = props.onTriggerLaunch,
+				}),
+
+				LobbyShortcutBar({
+					activeStationId = activeStationId,
+					onToggleStation = props.onToggleStation,
+				}),
 			}),
 
-			LobbyLaunchBanner({
-				interactionState = props.interactionState,
-				onTriggerLaunch = props.onTriggerLaunch,
-			}),
+			Vide.show(manualOpen, function()
+				return FieldManualModal({
+					isOpen = manualOpen,
+					settings = safeSettings,
+					onClose = function()
+						manualOpen(false)
+					end,
+					onInspectKeyword = function(kwId: string)
+						inspectedKeywordId(kwId)
+					end,
+				})
+			end),
 
-			LobbyShortcutBar({
-				activeStationId = activeStationId,
-				onToggleStation = props.onToggleStation,
-			}),
+			Vide.show(function()
+				return inspectedKeywordId() ~= nil
+			end, function()
+				return KeywordPopover({
+					keywordId = inspectedKeywordId,
+					settings = safeSettings,
+					onClose = function()
+						inspectedKeywordId(nil)
+					end,
+					onOpenManual = function()
+						manualOpen(true)
+					end,
+				})
+			end),
 		}),
-
-		Vide.show(manualOpen, function()
-			return FieldManualModal({
-				isOpen = manualOpen,
-				settings = safeSettings,
-				onClose = function()
-					manualOpen(false)
-				end,
-				onInspectKeyword = function(kwId: string)
-					inspectedKeywordId(kwId)
-				end,
-			})
-		end),
-
-		Vide.show(function()
-			return inspectedKeywordId() ~= nil
-		end, function()
-			return KeywordPopover({
-				keywordId = inspectedKeywordId,
-				settings = safeSettings,
-				onClose = function()
-					inspectedKeywordId(nil)
-				end,
-				onOpenManual = function()
-					manualOpen(true)
-				end,
-			})
-		end),
 	})
 end
 

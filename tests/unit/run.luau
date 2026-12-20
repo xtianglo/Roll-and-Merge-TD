@@ -32,6 +32,7 @@ require("./lobby_hq_assembly.spec")
 require("./lobby_backdrop.spec")
 require("./lobby_station_catalog.spec")
 require("./lobby_interactions.spec")
+require("./hud_viewport_layout.spec")
 
 local ok = frktest.run()
 if not ok then

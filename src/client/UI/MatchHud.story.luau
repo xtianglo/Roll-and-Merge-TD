@@ -15,6 +15,7 @@ return {
 		settingsOpen = false,
 		tooltipMode = "Tap",
 		selectedTile = 1,
+		viewportScale = 1,
 	},
 	story = function(props: { controls: { [string]: any } })
 		local settingsSource = Vide.source(PlayerSettings.createDefault())
@@ -48,7 +49,10 @@ return {
 		local settingsOpenDerived = Vide.derive(function(): boolean
 			return HudHelpers.readControl(props.controls.settingsOpen, false) or localOpen()
 		end)
-		local scaleSource = Vide.source(1)
+		local scaleDerived = Vide.derive(function(): number
+			local raw = HudHelpers.readControl(props.controls.viewportScale, 1)
+			return if type(raw) == "number" then raw else 1
+		end)
 		local fpsSource = Vide.source("60 FPS | 32 ms")
 		local avatarMoveModeSource = Vide.source(false)
 		local matchActions: MatchViewCodec.MatchActionSink = {
@@ -100,7 +104,7 @@ return {
 			avatarMoveMode = avatarMoveModeSource,
 			settings = derivedSettings,
 			settingsOpen = settingsOpenDerived,
-			viewportScale = scaleSource,
+			viewportScale = scaleDerived,
 			fpsPingText = fpsSource,
 			matchActions = matchActions,
 			settingsActions = settingsActions,
