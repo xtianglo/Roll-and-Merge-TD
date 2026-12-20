@@ -97,12 +97,12 @@ local function trackBinding(inst: Instance): ()
 				return
 			end
 			prompts[id] = item
-			target:Connect(item.Triggered, function()
-				if prompts[id] == item and not SessionController.isMatchMode() then
-					LobbyInteractionController.openStation(id)
-				end
-			end)
+			local wasEnabled = item.Enabled
+			item.Enabled = false
 			target:Add(function()
+				if item.Parent ~= nil then
+					item.Enabled = wasEnabled
+				end
 				if prompts[id] == item then
 					prompts[id] = nil
 				end
@@ -162,7 +162,7 @@ local function findNearestStationId(worldPos: Vector3): string?
 	local bestDist = math.huge
 	for id, prompt in prompts do
 		local parent = prompt.Parent
-		if prompt.Enabled and parent ~= nil and parent:IsA("BasePart") and parent.Parent ~= nil then
+		if parent ~= nil and parent:IsA("BasePart") and parent.Parent ~= nil then
 			local spec = LobbyInteractionCatalog.getStationPrompt(id)
 			local radius = if prompt.MaxActivationDistance > 0
 				then prompt.MaxActivationDistance
